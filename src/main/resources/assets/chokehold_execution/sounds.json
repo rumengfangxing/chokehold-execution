@@ -1,0 +1,36 @@
+{
+  "dash_whoosh": {
+    "subtitle": "subtitles.chokehold_execution.dash_whoosh",
+    "sounds": [
+      "minecraft:entity/player/attack/sweep1",
+      "minecraft:entity/player/attack/sweep2"
+    ]
+  },
+  "grapple_strain": {
+    "subtitle": "subtitles.chokehold_execution.grapple_strain",
+    "sounds": [
+      "minecraft:item/armor/equip_leather1",
+      "minecraft:item/armor/equip_leather2"
+    ]
+  },
+  "grapple_break": {
+    "subtitle": "subtitles.chokehold_execution.grapple_break",
+    "sounds": [
+      "minecraft:item/shield/break"
+    ]
+  },
+  "neck_snap": {
+    "subtitle": "subtitles.chokehold_execution.neck_snap",
+    "sounds": [
+      "minecraft:entity/skeleton/hurt1",
+      "minecraft:entity/skeleton/hurt2"
+    ]
+  },
+  "weapon_execute": {
+    "subtitle": "subtitles.chokehold_execution.weapon_execute",
+    "sounds": [
+      "minecraft:entity/player/attack/crit1",
+      "minecraft:entity/player/attack/crit2"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "key.categories.chokehold_execution": "Chokehold Execution",
+  "key.chokehold_execution.execute": "Execute / Chokehold",
+  "hud.chokehold_execution.weakness": "Weakness ×%s",
+  "hud.chokehold_execution.release_hint": "[ALT] Release",
+  "hud.chokehold_execution.grapple_hint": "Weakness ×%s   [ALT] Release",
+  "death.attack.chokehold_execution.execution": "%1$s was executed",
+  "death.attack.chokehold_execution.execution.player": "%1$s was executed by %2$s",
+  "subtitles.chokehold_execution.dash_whoosh": "Chokehold dash",
+  "subtitles.chokehold_execution.grapple_strain": "Grapple struggle",
+  "subtitles.chokehold_execution.grapple_break": "Grapple broken",
+  "subtitles.chokehold_execution.neck_snap": "Neck snapped",
+  "subtitles.chokehold_execution.weapon_execute": "Weapon execution"
+}

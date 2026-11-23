@@ -1,0 +1,14 @@
+{
+  "key.categories.chokehold_execution": "处决",
+  "key.chokehold_execution.execute": "发动处决 / 锁喉",
+  "hud.chokehold_execution.weakness": "虚弱 ×%s",
+  "hud.chokehold_execution.release_hint": "[ALT] 松手",
+  "hud.chokehold_execution.grapple_hint": "虚弱 ×%s   [ALT] 松手",
+  "death.attack.chokehold_execution.execution": "%1$s 被处决了",
+  "death.attack.chokehold_execution.execution.player": "%1$s 被 %2$s 处决了",
+  "subtitles.chokehold_execution.dash_whoosh": "冲刺扑抓",
+  "subtitles.chokehold_execution.grapple_strain": "角力挣扎",
+  "subtitles.chokehold_execution.grapple_break": "挣脱角力",
+  "subtitles.chokehold_execution.neck_snap": "折断脖颈",
+  "subtitles.chokehold_execution.weapon_execute": "武器处决"
+}

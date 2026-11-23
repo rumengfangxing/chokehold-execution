@@ -1,0 +1,25 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+
+[[mods]]
+modId="chokehold_execution"
+version="${file.jarVersion}"
+displayName="Chokehold Execution"
+description='''
+Tactical stealth takedown and chokehold grapple execution mod for Minecraft 1.20.1.
+'''
+
+[[dependencies.chokehold_execution]]
+    modId="forge"
+    mandatory=true
+    versionRange="[47.2.0,)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.chokehold_execution]]
+    modId="minecraft"
+    mandatory=true
+    versionRange="[1.20.1,1.21)"
+    ordering="NONE"
+    side="BOTH"
