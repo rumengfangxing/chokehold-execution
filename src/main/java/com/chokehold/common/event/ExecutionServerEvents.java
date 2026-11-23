@@ -1,0 +1,336 @@
+package com.chokehold.common.event;
+
+import com.chokehold.ChokeholdMod;
+import com.chokehold.common.math.ExecutionFormula;
+import com.chokehold.common.network.C2SGrappleInputPacket;
+import com.chokehold.common.network.C2STryExecutePacket;
+import com.chokehold.common.state.ExecutionManager;
+import com.chokehold.common.state.ExecutionSession;
+import com.chokehold.common.state.ExecutionState;
+import com.chokehold.config.ExecutionConfig;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.AbstractIllager;
+import net.minecraft.world.entity.monster.AbstractSkeleton;
+import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Witch;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.piglin.Piglin;
+import net.minecraft.world.entity.monster.piglin.PiglinBrute;
+import net.minecraft.world.entity.npc.AbstractVillager;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodData;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
+import net.minecraftforge.event.entity.living.LivingEvent;
+import net.minecraftforge.event.entity.living.LivingKnockBackEvent;
+import net.minecraftforge.event.entity.player.AttackEntityEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+
+/**
+ * Handles server-side packet wiring, trigger validation, tick updates,
+ * third-party hit interference, interaction blocking, and safety cleanup.
+ */
+public final class ExecutionServerEvents {
+
+    private static final TagKey<EntityType<?>> EXECUTION_BLACKLIST_TAG = TagKey.create(
+            Registries.ENTITY_TYPE,
+            new ResourceLocation(ChokeholdMod.MOD_ID, "execution_blacklist")
+    );
+
+    private static final TagKey<EntityType<?>> EXECUTION_WHITELIST_TAG = TagKey.create(
+            Registries.ENTITY_TYPE,
+            new ResourceLocation(ChokeholdMod.MOD_ID, "execution_whitelist")
+    );
+
+    private ExecutionServerEvents() {
+    }
+
+    @Mod.EventBusSubscriber(modid = ChokeholdMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.MOD)
+    public static final class ModBusEvents {
+        @SubscribeEvent
+        public static void onCommonSetup(FMLCommonSetupEvent event) {
+            event.enqueueWork(() -> {
+                C2STryExecutePacket.setHandler(ExecutionServerEvents::handleTryExecute);
+                C2SGrappleInputPacket.setHandler((pkt, player) ->
+                        ExecutionManager.getInstance().handleGrappleInput(
+                                player,
+                                pkt.isLeftHeld(),
+                                pkt.isRightHeld(),
+                                pkt.isReleasePressed()
+                        )
+                );
+            });
+        }
+    }
+
+    @Mod.EventBusSubscriber(modid = ChokeholdMod.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+    public static final class ForgeBusEvents {
+
+        @SubscribeEvent
+        public static void onServerTick(TickEvent.ServerTickEvent event) {
+            if (event.phase == TickEvent.Phase.END) {
+                ExecutionManager.getInstance().tickAll(event.getServer());
+            }
+        }
+
+        @SubscribeEvent
+        public static void onLivingTick(LivingEvent.LivingTickEvent event) {
+            LivingEntity entity = event.getEntity();
+            if (entity.level().isClientSide) {
+                return;
+            }
+            ExecutionSession session = ExecutionManager.getInstance().getSessionByTarget(entity.getUUID());
+            if (session != null && (session.getState() == ExecutionState.GRAPPLING || session.getState() == ExecutionState.EXECUTING)) {
+                if (entity instanceof Mob mob) {
+                    mob.getNavigation().stop();
+                }
+                Vec3 vel = entity.getDeltaMovement();
+                entity.setDeltaMovement(0.0, Math.min(0.0, vel.y), 0.0);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onLivingAttack(LivingAttackEvent event) {
+            LivingEntity victim = event.getEntity();
+            if (victim.level().isClientSide) {
+                return;
+            }
+            if (ExecutionManager.getInstance().isInitiatorInvulnerable(victim.getUUID())) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onLivingDamage(LivingDamageEvent event) {
+            LivingEntity victim = event.getEntity();
+            if (victim.level().isClientSide) {
+                return;
+            }
+            ExecutionSession session = ExecutionManager.getInstance().getSessionByInitiator(victim.getUUID());
+            if (session != null && session.getState() == ExecutionState.GRAPPLING && event.getAmount() > 0.0F) {
+                ExecutionManager.getInstance().handleExternalHit(victim, event.getAmount());
+            }
+        }
+
+        @SubscribeEvent
+        public static void onLivingKnockBack(LivingKnockBackEvent event) {
+            LivingEntity entity = event.getEntity();
+            if (entity.level().isClientSide) {
+                return;
+            }
+            if (ExecutionManager.getInstance().isInitiatorInvulnerable(entity.getUUID())) {
+                event.setCanceled(true);
+                return;
+            }
+            ExecutionSession targetSession = ExecutionManager.getInstance().getSessionByTarget(entity.getUUID());
+            if (targetSession != null && (targetSession.getState() == ExecutionState.GRAPPLING
+                    || targetSession.getState() == ExecutionState.EXECUTING)) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onAttackEntity(AttackEntityEvent event) {
+            if (!event.getEntity().level().isClientSide && isControlLocked(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
+            if (!event.getEntity().level().isClientSide && isControlLocked(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onRightClickBlock(PlayerInteractEvent.RightClickBlock event) {
+            if (!event.getEntity().level().isClientSide && isControlLocked(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onEntityInteract(PlayerInteractEvent.EntityInteract event) {
+            if (!event.getEntity().level().isClientSide && isControlLocked(event.getEntity())) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onUseItemStart(LivingEntityUseItemEvent.Start event) {
+            if (!event.getEntity().level().isClientSide && ExecutionManager.getInstance().isParticipating(event.getEntity().getUUID())) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
+        public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+            abortPlayerSession(event.getEntity());
+        }
+
+        @SubscribeEvent
+        public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+            abortPlayerSession(event.getEntity());
+        }
+
+        @SubscribeEvent
+        public static void onServerStopping(ServerStoppingEvent event) {
+            ExecutionManager.getInstance().clearAll();
+        }
+    }
+
+    private static boolean isControlLocked(Player player) {
+        ExecutionSession session = ExecutionManager.getInstance().getSessionForEntity(player.getUUID());
+        return session != null && session.getState() != ExecutionState.IDLE;
+    }
+
+    private static void abortPlayerSession(Player player) {
+        ExecutionManager manager = ExecutionManager.getInstance();
+        ExecutionSession session = manager.getSessionForEntity(player.getUUID());
+        if (session != null) {
+            manager.abortSession(session, player, null, false, false, false);
+        }
+    }
+
+    private static void handleTryExecute(C2STryExecutePacket pkt, ServerPlayer player) {
+        ExecutionManager manager = ExecutionManager.getInstance();
+
+        // Section 2.1: Initiator preconditions
+        if (manager.isParticipating(player.getUUID()) || manager.isOnCooldown(player.getUUID())) {
+            return;
+        }
+        if (player.isPassenger() || player.isSleeping() || player.isSwimming() || player.isFallFlying()) {
+            return;
+        }
+        boolean consumesFood = !player.isCreative() && !player.isSpectator();
+        if (consumesFood && player.getFoodData().getFoodLevel() < ExecutionConfig.MIN_FOOD_LEVEL.get()) {
+            return;
+        }
+
+        Entity targetEntity = player.level().getEntity(pkt.getTargetEntityId());
+        if (!(targetEntity instanceof LivingEntity target) || target == player) {
+            return;
+        }
+        if (target.isRemoved() || !target.isAlive() || manager.isParticipating(target.getUUID())) {
+            return;
+        }
+
+        // Section 2.2: Spatial & line-of-sight checks
+        double dY = Math.abs(target.getY() - player.getY());
+        if (dY >= ExecutionConfig.MAX_VERTICAL_DIFF.get()) {
+            return;
+        }
+
+        double horizDist = Math.hypot(target.getX() - player.getX(), target.getZ() - player.getZ());
+        double moveSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        double maxRange = ExecutionFormula.maxHorizontalRange(moveSpeed);
+        if (horizDist > maxRange) {
+            return;
+        }
+
+        HitResult los = player.level().clip(new ClipContext(
+                player.getEyePosition(),
+                target.getBoundingBox().getCenter(),
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                player
+        ));
+        if (los.getType() != HitResult.Type.MISS) {
+            return;
+        }
+
+        // Section 2.3: Target filtering
+        if (target.getType().is(EXECUTION_BLACKLIST_TAG)) {
+            return;
+        }
+        if (!target.getType().is(EXECUTION_WHITELIST_TAG) && !isDefaultHumanoidTarget(target)) {
+            return;
+        }
+        if (!ExecutionFormula.isValidHeightRatio(player.getBbHeight(), target.getBbHeight())) {
+            return;
+        }
+
+        if (target instanceof Player targetPlayer) {
+            if (!ExecutionConfig.ENABLE_PVP_EXECUTION.get()) {
+                return;
+            }
+            if (ExecutionConfig.REQUIRE_SNEAK_FOR_PVP.get() && !player.isCrouching()) {
+                return;
+            }
+            Vec3 look = targetPlayer.getLookAngle();
+            Vec3 toInitiator = player.position().subtract(targetPlayer.position());
+            if (!ExecutionFormula.isWithinRearBlindSpot(
+                    look.x, look.z,
+                    toInitiator.x, toInitiator.z,
+                    ExecutionConfig.PVP_BACKSTAB_ANGLE_DEGREES.get()
+            )) {
+                return;
+            }
+        } else if (target instanceof Mob mob) {
+            if (mob.getTarget() != null) {
+                return;
+            }
+            if (mob.getLastHurtByMob() == player
+                    && (mob.tickCount - mob.getLastHurtByMobTimestamp()) < ExecutionConfig.AGGRO_MEMORY_TICKS.get()) {
+                return;
+            }
+        }
+
+        // Consume food/saturation on dash start
+        if (consumesFood) {
+            consumeFoodOrSaturation(player, ExecutionConfig.FOOD_COST.get());
+        }
+
+        int dashTicks = ExecutionFormula.computeDashDurationTicks(horizDist);
+        manager.startDash(player, target, dashTicks);
+    }
+
+    private static boolean isDefaultHumanoidTarget(LivingEntity target) {
+        return target instanceof Player
+                || target instanceof AbstractVillager
+                || target instanceof AbstractIllager
+                || target instanceof Zombie
+                || target instanceof AbstractSkeleton
+                || target instanceof Piglin
+                || target instanceof PiglinBrute
+                || target instanceof EnderMan
+                || target instanceof Witch;
+    }
+
+    private static void consumeFoodOrSaturation(ServerPlayer player, int cost) {
+        if (cost <= 0) {
+            return;
+        }
+        FoodData food = player.getFoodData();
+        float sat = food.getSaturationLevel();
+        float remaining = cost;
+        if (sat > 0.0F) {
+            float used = Math.min(sat, remaining);
+            food.setSaturation(sat - used);
+            remaining -= used;
+        }
+        if (remaining > 0.0F) {
+            int foodDrop = (int) Math.ceil(remaining);
+            food.setFoodLevel(Math.max(0, food.getFoodLevel() - foodDrop));
+        }
+    }
+}

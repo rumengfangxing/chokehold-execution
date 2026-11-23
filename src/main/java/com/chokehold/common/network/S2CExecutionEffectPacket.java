@@ -72,7 +72,7 @@ public class S2CExecutionEffectPacket {
 
     public static void handle(S2CExecutionEffectPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
         NetworkEvent.Context ctx = ctxSupplier.get();
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> handler.accept(pkt));
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> handler.accept(pkt)));
         ctx.setPacketHandled(true);
     }
 }

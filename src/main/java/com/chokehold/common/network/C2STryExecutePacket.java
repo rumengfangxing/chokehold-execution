@@ -34,10 +34,12 @@ public class C2STryExecutePacket {
 
     public static void handle(C2STryExecutePacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
         NetworkEvent.Context ctx = ctxSupplier.get();
-        ServerPlayer sender = ctx.getSender();
-        if (sender != null) {
-            handler.accept(pkt, sender);
-        }
+        ctx.enqueueWork(() -> {
+            ServerPlayer sender = ctx.getSender();
+            if (sender != null) {
+                handler.accept(pkt, sender);
+            }
+        });
         ctx.setPacketHandled(true);
     }
 }

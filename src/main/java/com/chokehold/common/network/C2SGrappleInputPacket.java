@@ -52,10 +52,12 @@ public class C2SGrappleInputPacket {
 
     public static void handle(C2SGrappleInputPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
         NetworkEvent.Context ctx = ctxSupplier.get();
-        ServerPlayer sender = ctx.getSender();
-        if (sender != null) {
-            handler.accept(pkt, sender);
-        }
+        ctx.enqueueWork(() -> {
+            ServerPlayer sender = ctx.getSender();
+            if (sender != null) {
+                handler.accept(pkt, sender);
+            }
+        });
         ctx.setPacketHandled(true);
     }
 }

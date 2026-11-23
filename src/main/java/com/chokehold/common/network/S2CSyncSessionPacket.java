@@ -164,7 +164,7 @@ public class S2CSyncSessionPacket {
 
     public static void handle(S2CSyncSessionPacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {
         NetworkEvent.Context ctx = ctxSupplier.get();
-        DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> handler.accept(pkt));
+        ctx.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> handler.accept(pkt)));
         ctx.setPacketHandled(true);
     }
 }

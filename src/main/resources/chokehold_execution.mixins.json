@@ -4,8 +4,13 @@
   "package": "com.chokehold.mixin",
   "compatibilityLevel": "JAVA_17",
   "refmap": "chokehold_execution.refmap.json",
-  "mixins": [],
-  "client": [],
+  "mixins": [
+    "LivingEntityInvoker"
+  ],
+  "client": [
+    "HumanoidModelMixin",
+    "CameraMixin"
+  ],
   "injectors": {
     "defaultRequire": 1
   }
