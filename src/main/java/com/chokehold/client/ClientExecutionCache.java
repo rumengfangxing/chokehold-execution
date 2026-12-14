@@ -25,7 +25,8 @@ public final class ClientExecutionCache {
             int enemyDir,
             int pendingEnemyDir,
             int enemyDirSwitchCountdown,
-            boolean weaponExecute
+            boolean weaponExecute,
+            int hitTick
     ) {
         public float balanceRatio() {
             if (maxBalance <= 0.0f) {
@@ -61,7 +62,8 @@ public final class ClientExecutionCache {
                 pkt.getEnemyDir(),
                 pkt.getPendingEnemyDir(),
                 pkt.getEnemyDirSwitchCountdown(),
-                pkt.isWeaponExecute()
+                pkt.isWeaponExecute(),
+                pkt.hitTick()
         );
 
         if (!pkt.isActive() || pkt.getState() == ExecutionState.IDLE) {
@@ -94,9 +96,7 @@ public final class ClientExecutionCache {
             lastLocalEnemyDir = snapshot.enemyDir();
         }
 
-        if (newState == ExecutionState.EXECUTING && snapshot.stateTicks() >= 18 && !hitstopTriggeredForFinisher) {
-            triggerFinisherImpact();
-        } else if (newState != ExecutionState.EXECUTING) {
+        if (newState != ExecutionState.EXECUTING) {
             hitstopTriggeredForFinisher = false;
         }
 
@@ -109,7 +109,7 @@ public final class ClientExecutionCache {
         }
         hitstopTriggeredForFinisher = true;
         if (ExecutionClientConfig.ENABLE_FINISHER_HITSTOP.get()) {
-            hitstopTicksRemaining = 3;
+            hitstopTicksRemaining = 4;
         }
         impactFlashTicksRemaining = 3;
         ExecutionCameraController.onFinisherImpact();

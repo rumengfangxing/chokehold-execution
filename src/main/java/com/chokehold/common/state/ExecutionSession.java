@@ -33,6 +33,7 @@ public class ExecutionSession {
     private double maxBalance;
     private int debuffStacks;
     private int stackTimerTicks;
+    private int centerHoldTicks;
 
     private int enemyDir;
     private int pendingEnemyDir;
@@ -45,6 +46,7 @@ public class ExecutionSession {
 
     private boolean weaponExecute;
     private boolean lethalSettled;
+    private int lastStrainSoundTick = -100;
 
     public ExecutionSession(
             UUID initiatorUuid,
@@ -93,6 +95,20 @@ public class ExecutionSession {
         this.state = state;
         this.stateTicks = 0;
         this.maxStateTicks = maxStateTicks;
+        this.centerHoldTicks = 0;
+        this.lastStrainSoundTick = -100;
+    }
+
+    public boolean isInitiatorCountering() {
+        return initiatorLeftHeld ^ initiatorRightHeld;
+    }
+
+    public boolean tryConsumeStrainSoundCooldown(int cooldownTicks) {
+        if (stateTicks - lastStrainSoundTick >= cooldownTicks) {
+            lastStrainSoundTick = stateTicks;
+            return true;
+        }
+        return false;
     }
 
     public int getStateTicks() {
@@ -227,6 +243,17 @@ public class ExecutionSession {
         this.lethalSettled = lethalSettled;
     }
 
+    public boolean shouldValidateTargetAlive() {
+        if (state == ExecutionState.DASHING || state == ExecutionState.WHIFFED) {
+            return false;
+        }
+        return !(state == ExecutionState.EXECUTING && lethalSettled);
+    }
+
+    public boolean shouldControlExecutingEntities(boolean targetAlive) {
+        return !(lethalSettled && !targetAlive);
+    }
+
     /**
      * Pure grapple-tick calculation helper (also usable directly by unit tests).
      *
@@ -279,10 +306,22 @@ public class ExecutionSession {
 
         boolean wasOutsideCenter = !ExecutionFormula.isInCenterRecoveryZone(this.balance, this.maxBalance);
         this.balance += drift + control;
+        boolean inCenter = ExecutionFormula.isInCenterRecoveryZone(this.balance, this.maxBalance);
 
-        // Center-recovery bonus: +1 virtual stack timer tick when actively pulled back into center zone
-        if (wasOutsideCenter && playerInput != 0 && ExecutionFormula.isInCenterRecoveryZone(this.balance, this.maxBalance)) {
-            this.stackTimerTicks += 1;
+        // Center-control positive feedback:
+        // +2 stackTimerTicks on snap-back into center, +1 every 2 ticks while actively holding/countering in center
+        if (inCenter && playerInput != 0) {
+            if (wasOutsideCenter) {
+                this.stackTimerTicks += 2;
+                this.centerHoldTicks = 0;
+            } else {
+                this.centerHoldTicks++;
+                if (this.centerHoldTicks % 2 == 0) {
+                    this.stackTimerTicks += 1;
+                }
+            }
+        } else {
+            this.centerHoldTicks = 0;
         }
 
         if (ExecutionFormula.isBalanceBroken(this.balance, this.maxBalance)) {
@@ -320,6 +359,10 @@ public class ExecutionSession {
     }
 
     public S2CSyncSessionPacket toSyncPacket(boolean active) {
+        return toSyncPacket(active, 0);
+    }
+
+    public S2CSyncSessionPacket toSyncPacket(boolean active, int hitTick) {
         return new S2CSyncSessionPacket(
                 active,
                 initiatorId,
@@ -334,7 +377,8 @@ public class ExecutionSession {
                 enemyDir,
                 pendingEnemyDir,
                 enemyDirSwitchCountdown,
-                weaponExecute
+                weaponExecute,
+                hitTick
         );
     }
 }

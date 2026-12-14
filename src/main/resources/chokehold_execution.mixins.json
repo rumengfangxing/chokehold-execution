@@ -8,7 +8,7 @@
     "LivingEntityInvoker"
   ],
   "client": [
-    "HumanoidModelMixin",
+    "LivingEntityRendererMixin",
     "CameraMixin"
   ],
   "injectors": {

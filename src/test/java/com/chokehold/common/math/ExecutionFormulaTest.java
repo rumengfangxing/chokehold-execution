@@ -51,16 +51,48 @@ class ExecutionFormulaTest {
 
     @Test
     void progressRespectsRhythmProtection() {
-        double raw = ExecutionFormula.computeRawProgress(0, 20.0, 20.0, 1.0, 0.06, 0.35, 2.0, 0.6, 0.4);
+        double raw = ExecutionFormula.computeRawProgress(0, 20.0, 20.0, 1.0, 0.055, 0.30, 1.25, 0.6, 0.4);
         assertEquals(1.0, raw, 1e-6);
 
-        // At 12 of 24 ticks, visual progress is capped at 0.5 and cannot finish yet
-        assertEquals(0.5, ExecutionFormula.computeDisplayProgress(raw, 12, 24), 1e-6);
-        assertFalse(ExecutionFormula.canFinishGrapple(raw, 12, 24));
+        // At 19 of 38 ticks, visual progress is capped at 0.5 and cannot finish yet
+        assertEquals(0.5, ExecutionFormula.computeDisplayProgress(raw, 19, 38), 1e-6);
+        assertFalse(ExecutionFormula.canFinishGrapple(raw, 19, 38));
 
-        // At 24 ticks, visual progress reaches 1.0 and can finish
-        assertEquals(1.0, ExecutionFormula.computeDisplayProgress(raw, 24, 24), 1e-6);
-        assertTrue(ExecutionFormula.canFinishGrapple(raw, 24, 24));
+        // At 38 ticks, visual progress reaches 1.0 and can finish
+        assertEquals(1.0, ExecutionFormula.computeDisplayProgress(raw, 38, 38), 1e-6);
+        assertTrue(ExecutionFormula.canFinishGrapple(raw, 38, 38));
+    }
+
+    @Test
+    void tunedPacingTargetsStandardEliteAndBossDurations() {
+        int ticks20Hp = simulateFinishTicks(20.0, 5.0);
+        int ticks60Hp = simulateFinishTicks(60.0, 7.0);
+        int ticks80Hp = simulateFinishTicks(80.0, 7.0);
+        int ticks384HpBare = simulateFinishTicks(384.0, 1.0);
+        int ticks384HpSword = simulateFinishTicks(384.0, 7.0);
+
+        assertTrue(ticks20Hp >= 38 && ticks20Hp <= 55, "20 HP should finish in 38-55t, got " + ticks20Hp);
+        assertTrue(ticks60Hp >= 45 && ticks60Hp <= 80, "60 HP should finish in 45-80t, got " + ticks60Hp);
+        assertTrue(ticks80Hp >= 60 && ticks80Hp <= 100, "80 HP should finish in 60-100t, got " + ticks80Hp);
+        assertEquals(-1, ticks384HpBare, "384 HP mini-boss should not be chokeable bare-handed");
+        assertTrue(ticks384HpSword > ticks80Hp, "384 HP mini-boss (" + ticks384HpSword + "t) should take longer than 80 HP");
+    }
+
+    private static int simulateFinishTicks(double targetMaxHp, double playerAttack) {
+        int stackInterval = 8;
+        int minGrappleTicks = 38;
+        int maxStacks = 30;
+        for (int tick = 1; tick <= 300; tick++) {
+            int stacks = Math.min(maxStacks, tick / stackInterval);
+            double raw = ExecutionFormula.computeRawProgress(
+                    stacks, playerAttack, targetMaxHp, 1.0,
+                    0.042, 0.85, 1.75, 0.6, 0.4
+            );
+            if (ExecutionFormula.canFinishGrapple(raw, tick, minGrappleTicks)) {
+                return tick;
+            }
+        }
+        return -1;
     }
 
     @Test
@@ -77,8 +109,13 @@ class ExecutionFormulaTest {
 
         double drift0 = ExecutionFormula.computeEnemyDriftPerTick(1, 1.8, 1.0, 1.0, 0);
         double drift20 = ExecutionFormula.computeEnemyDriftPerTick(1, 1.8, 1.0, 1.0, 20);
-        assertEquals(1.8, drift0, 1e-6);
-        assertEquals(0.9, drift20, 1e-6);
+        assertEquals(1.98, drift0, 1e-6);
+        assertEquals(1.287, drift20, 1e-6);
+
+        double lowAtkRatio = ExecutionFormula.computeAttackRatio(7.0, 3.0);
+        double highAtkRatio = ExecutionFormula.computeAttackRatio(7.0, 14.0);
+        assertTrue(highAtkRatio > 3.5 && highAtkRatio > lowAtkRatio * 3.0,
+                "High-attack mob should have much higher struggle ratio: " + highAtkRatio);
     }
 
     @Test

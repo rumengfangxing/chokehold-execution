@@ -19,6 +19,7 @@ public final class ExecutionConfig {
     public static final ForgeConfigSpec.IntValue AGGRO_MEMORY_TICKS;
     public static final ForgeConfigSpec.DoubleValue HEIGHT_RATIO_MIN;
     public static final ForgeConfigSpec.DoubleValue HEIGHT_RATIO_MAX;
+    public static final ForgeConfigSpec.BooleanValue ALLOW_ALL_QUALIFIED_MOBS;
 
     // Section 3: State machine timings & thresholds
     public static final ForgeConfigSpec.IntValue DASH_MIN_TICKS;
@@ -55,6 +56,15 @@ public final class ExecutionConfig {
     public static final ForgeConfigSpec.IntValue ENEMY_DIR_SWITCH_MIN_TICKS;
     public static final ForgeConfigSpec.IntValue ENEMY_DIR_SWITCH_MAX_TICKS;
     public static final ForgeConfigSpec.IntValue ENEMY_DIR_WARNING_TICKS;
+
+    // Section 5: Post-execution rewards (survival & disengagement)
+    public static final ForgeConfigSpec.DoubleValue REWARD_HEAL_MAX_HEALTH_RATIO;
+    public static final ForgeConfigSpec.BooleanValue REWARD_OVERFLOW_TO_SHIELD;
+    public static final ForgeConfigSpec.DoubleValue REWARD_SHIELD_MAX_HEALTH_RATIO;
+    public static final ForgeConfigSpec.IntValue REWARD_SHIELD_DURATION_TICKS;
+    public static final ForgeConfigSpec.IntValue REWARD_RESISTANCE_DURATION_TICKS;
+    public static final ForgeConfigSpec.IntValue REWARD_SPEED_DURATION_TICKS;
+    public static final ForgeConfigSpec.IntValue REWARD_FOOD_REFUND;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -95,10 +105,13 @@ public final class ExecutionConfig {
                 .defineInRange("aggroMemoryTicks", 100, 0, 1200);
         HEIGHT_RATIO_MIN = builder
                 .comment("Minimum target/player bounding-box height ratio (exclusive lower bound).")
-                .defineInRange("heightRatioMin", 0.8, 0.1, 2.0);
+                .defineInRange("heightRatioMin", 0.70, 0.1, 2.0);
         HEIGHT_RATIO_MAX = builder
                 .comment("Maximum target/player bounding-box height ratio (exclusive upper bound).")
-                .defineInRange("heightRatioMax", 1.5, 0.5, 5.0);
+                .defineInRange("heightRatioMax", 1.85, 0.5, 5.0);
+        ALLOW_ALL_QUALIFIED_MOBS = builder
+                .comment("Allow executing any non-blacklisted monster/enemy Mob within the valid height ratio (enables out-of-the-box support for modded humanoid mobs such as Spore).")
+                .define("allowAllQualifiedMobs", true);
         builder.pop();
 
         builder.comment("State Machine Timings & Thresholds").push("state_machine");
@@ -119,7 +132,7 @@ public final class ExecutionConfig {
                 .defineInRange("dashMissDistanceThreshold", 1.0, 0.1, 5.0);
         GRAPPLE_OFFSET_DISTANCE = builder
                 .comment("Distance in blocks behind target where initiator is positioned during grapple.")
-                .defineInRange("grappleOffsetDistance", 0.65, 0.2, 2.0);
+                .defineInRange("grappleOffsetDistance", 0.45, 0.2, 2.0);
         GRAPPLE_MAX_SEPARATION = builder
                 .comment("Maximum allowed separation in blocks during grapple before forced abort.")
                 .defineInRange("grappleMaxSeparation", 2.5, 1.0, 10.0);
@@ -128,10 +141,10 @@ public final class ExecutionConfig {
                 .defineInRange("grappleTimeoutTicks", 600, 40, 6000);
         EXECUTING_DURATION_TICKS = builder
                 .comment("Total duration in ticks of the EXECUTING finisher animation.")
-                .defineInRange("executingDurationTicks", 26, 10, 100);
+                .defineInRange("executingDurationTicks", 30, 10, 100);
         EXECUTING_HIT_TICK = builder
                 .comment("Tick within EXECUTING when lethal settlement and finisher impact occur.")
-                .defineInRange("executingHitTick", 18, 1, 100);
+                .defineInRange("executingHitTick", 16, 1, 100);
         EXTERNAL_HIT_INTERRUPT_RATIO = builder
                 .comment("Single-hit damage ratio of initiator max health that immediately breaks grapple.")
                 .defineInRange("externalHitInterruptRatio", 0.35, 0.05, 1.0);
@@ -143,19 +156,19 @@ public final class ExecutionConfig {
         builder.comment("Combat Formulas & Balance").push("combat");
         DEBUFF_STACK_INTERVAL_TICKS = builder
                 .comment("Ticks per weakness/slowness debuff stack gained while grappling.")
-                .defineInRange("debuffStackIntervalTicks", 10, 1, 100);
+                .defineInRange("debuffStackIntervalTicks", 8, 1, 100);
         MAX_DEBUFF_STACKS = builder
                 .comment("Maximum debuff stacks.")
-                .defineInRange("maxDebuffStacks", 20, 1, 50);
+                .defineInRange("maxDebuffStacks", 30, 1, 60);
         DEBUFF_ATTACK_REDUCTION_PER_STACK = builder
                 .comment("Attack damage reduction per debuff stack.")
-                .defineInRange("debuffAttackReductionPerStack", 0.04, 0.0, 0.2);
+                .defineInRange("debuffAttackReductionPerStack", 0.025, 0.0, 0.2);
         DEBUFF_ATTACK_REDUCTION_MAX = builder
                 .comment("Maximum total attack damage reduction from debuff stacks.")
-                .defineInRange("debuffAttackReductionMax", 0.80, 0.0, 0.99);
+                .defineInRange("debuffAttackReductionMax", 0.75, 0.0, 0.99);
         DEBUFF_SPEED_REDUCTION_PER_STACK = builder
                 .comment("Movement speed reduction per debuff stack.")
-                .defineInRange("debuffSpeedReductionPerStack", 0.05, 0.0, 0.2);
+                .defineInRange("debuffSpeedReductionPerStack", 0.03, 0.0, 0.2);
         DEBUFF_SPEED_REDUCTION_MAX = builder
                 .comment("Maximum total movement speed reduction from debuff stacks.")
                 .defineInRange("debuffSpeedReductionMax", 0.80, 0.0, 0.99);
@@ -164,13 +177,13 @@ public final class ExecutionConfig {
                 .defineInRange("debuffResidualTicks", 80, 0, 1200);
         STACK_PROGRESS_HEALTH_FACTOR = builder
                 .comment("Target max-health multiplier per debuff stack in progress formula.")
-                .defineInRange("stackProgressHealthFactor", 0.06, 0.0, 1.0);
+                .defineInRange("stackProgressHealthFactor", 0.042, 0.0, 1.0);
         STACK_PROGRESS_ATTACK_FACTOR = builder
                 .comment("Initiator attack-damage multiplier per debuff stack in progress formula.")
-                .defineInRange("stackProgressAttackFactor", 0.35, 0.0, 5.0);
+                .defineInRange("stackProgressAttackFactor", 0.85, 0.0, 5.0);
         PLAYER_ATTACK_POWER_MULTIPLIER = builder
                 .comment("Initiator attack-damage multiplier in progress formula.")
-                .defineInRange("playerAttackPowerMultiplier", 2.0, 0.1, 10.0);
+                .defineInRange("playerAttackPowerMultiplier", 1.75, 0.1, 10.0);
         PROGRESS_VOLUME_BASE = builder
                 .comment("Base divisor in volume ratio term (progressVolumeBase + progressVolumeScale * R_vol).")
                 .defineInRange("progressVolumeBase", 0.6, 0.1, 5.0);
@@ -179,7 +192,7 @@ public final class ExecutionConfig {
                 .defineInRange("progressVolumeScale", 0.4, 0.0, 5.0);
         MIN_GRAPPLE_TICKS = builder
                 .comment("Minimum grapple duration in ticks before EXECUTING can trigger.")
-                .defineInRange("minGrappleTicks", 24, 0, 200);
+                .defineInRange("minGrappleTicks", 38, 0, 200);
         BALANCE_BASE = builder
                 .comment("Base maximum balance threshold B_max.")
                 .defineInRange("balanceBase", 50.0, 10.0, 500.0);
@@ -201,6 +214,30 @@ public final class ExecutionConfig {
         ENEMY_DIR_WARNING_TICKS = builder
                 .comment("Ticks in advance to warn client before enemy switches struggle direction.")
                 .defineInRange("enemyDirWarningTicks", 5, 0, 40);
+        builder.pop();
+
+        builder.comment("Post-Execution Rewards (Survival & Disengagement)").push("rewards");
+        REWARD_HEAL_MAX_HEALTH_RATIO = builder
+                .comment("Fraction of initiator max health healed on successful execution kill (default 0.20 = 20%).")
+                .defineInRange("rewardHealMaxHealthRatio", 0.20, 0.0, 1.0);
+        REWARD_OVERFLOW_TO_SHIELD = builder
+                .comment("Convert overflow healing above max health into temporary Absorption shield.")
+                .define("rewardOverflowToShield", true);
+        REWARD_SHIELD_MAX_HEALTH_RATIO = builder
+                .comment("Maximum temporary Absorption shield from overflow heal, as a fraction of max health.")
+                .defineInRange("rewardShieldMaxHealthRatio", 0.20, 0.0, 1.0);
+        REWARD_SHIELD_DURATION_TICKS = builder
+                .comment("Duration in ticks of the temporary Absorption shield (default 100 = 5.0s).")
+                .defineInRange("rewardShieldDurationTicks", 100, 0, 1200);
+        REWARD_RESISTANCE_DURATION_TICKS = builder
+                .comment("Duration in ticks of Resistance I after a successful execution kill (default 60 = 3.0s).")
+                .defineInRange("rewardResistanceDurationTicks", 60, 0, 1200);
+        REWARD_SPEED_DURATION_TICKS = builder
+                .comment("Duration in ticks of Speed I after a successful execution kill (default 60 = 3.0s).")
+                .defineInRange("rewardSpeedDurationTicks", 60, 0, 1200);
+        REWARD_FOOD_REFUND = builder
+                .comment("Food level refunded on successful execution kill (default 2).")
+                .defineInRange("rewardFoodRefund", 2, 0, 20);
         builder.pop();
 
         SPEC = builder.build();

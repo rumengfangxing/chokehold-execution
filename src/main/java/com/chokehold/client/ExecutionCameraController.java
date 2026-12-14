@@ -26,8 +26,9 @@ public final class ExecutionCameraController {
 
     private static final double RAY_LENGTH = 3.2;
     private static final int RETURN_BLEND_TICKS = 8;
-    private static final float[] CANDIDATE_YAW_OFFSETS = {85.0f, -85.0f, 120.0f, -120.0f};
-    private static final float[] CANDIDATE_PITCHES = {-5.0f, -5.0f, 8.0f, 8.0f};
+    private static final int CANDIDATE_SWITCH_COOLDOWN_TICKS = 12;
+    private static final float[] CANDIDATE_YAW_OFFSETS = {-56.0f, 56.0f, -78.0f, 78.0f, -120.0f, 120.0f};
+    private static final float[] CANDIDATE_PITCHES = {-9.0f, -9.0f, -6.0f, -6.0f, 6.0f, 6.0f};
 
     private static float trauma = 0.0f;
     private static float impulseRoll = 0.0f;
@@ -36,10 +37,13 @@ public final class ExecutionCameraController {
     private static float fovOffset = 0.0f;
     private static float fovKick = 0.0f;
     private static int returnTicksRemaining = 0;
+    private static int candidateSwitchCooldown = 0;
     private static Vec3 lastCamPos = Vec3.ZERO;
     private static float lastCamYRot = 0.0f;
     private static float lastCamXRot = 0.0f;
     private static boolean hasValidLastCam = false;
+    private static int lockedCandidateIdx = -1;
+    private static long lastFrameNanos = 0L;
     private static double shakeTime = 0.0;
 
     private ExecutionCameraController() {
@@ -54,7 +58,19 @@ public final class ExecutionCameraController {
         fovKick = 0.0f;
         returnTicksRemaining = 0;
         hasValidLastCam = false;
+        lockedCandidateIdx = -1;
+        candidateSwitchCooldown = 0;
+        lastFrameNanos = 0L;
         shakeTime = 0.0;
+    }
+
+    public static boolean isCameraActive() {
+        if (returnTicksRemaining > 0) {
+            return true;
+        }
+        ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getLocalSession();
+        return session != null && session.active()
+                && (session.state() == ExecutionState.GRAPPLING || session.state() == ExecutionState.EXECUTING);
     }
 
     public static void addTrauma(float amount) {
@@ -135,6 +151,9 @@ public final class ExecutionCameraController {
                 hasValidLastCam = false;
             }
         }
+        if (candidateSwitchCooldown > 0) {
+            candidateSwitchCooldown--;
+        }
     }
 
     private static float computeTargetFovOffset(ClientExecutionCache.SessionSnapshot session, ExecutionState state) {
@@ -149,6 +168,17 @@ public final class ExecutionCameraController {
             return base;
         }
         if (state == ExecutionState.EXECUTING) {
+            if (session != null && session.hitTick() > 0) {
+                int hitTick = session.hitTick();
+                int stateTicks = session.stateTicks();
+                if (stateTicks <= hitTick) {
+                    float windupT = Mth.clamp(stateTicks / (float) hitTick, 0.0f, 1.0f);
+                    return Mth.lerp(windupT * windupT, -5.0f, -14.0f) + fovKick;
+                }
+                int remaining = Math.max(1, session.maxStateTicks() - hitTick);
+                float zanshinT = Mth.clamp((stateTicks - hitTick) / (float) remaining, 0.0f, 1.0f);
+                return Mth.lerp(zanshinT * zanshinT, -14.0f, -2.0f) + fovKick;
+            }
             return -14.0f + fovKick;
         }
         return 0.0f;
@@ -181,8 +211,10 @@ public final class ExecutionCameraController {
                     baseYaw = Mth.lerp(partialTick, livingTarget.yBodyRotO, livingTarget.yBodyRot);
                 }
 
-                Vec3 bestDir = directionFromAngles(baseYaw + CANDIDATE_YAW_OFFSETS[0], CANDIDATE_PITCHES[0]);
-                double bestHitDist = -1.0;
+                Vec3[] dirs = new Vec3[CANDIDATE_YAW_OFFSETS.length];
+                double[] hitDists = new double[CANDIDATE_YAW_OFFSETS.length];
+                int widestIdx = 0;
+                double widestHitDist = -1.0;
 
                 for (int i = 0; i < CANDIDATE_YAW_OFFSETS.length; i++) {
                     Vec3 dir = directionFromAngles(baseYaw + CANDIDATE_YAW_OFFSETS[i], CANDIDATE_PITCHES[i]);
@@ -193,39 +225,78 @@ public final class ExecutionCameraController {
                     double hitDist = hit.getType() == HitResult.Type.MISS
                             ? RAY_LENGTH
                             : hit.getLocation().distanceTo(anchor);
-                    if (hitDist > bestHitDist) {
-                        bestHitDist = hitDist;
-                        bestDir = dir;
+                    dirs[i] = dir;
+                    hitDists[i] = hitDist;
+                    if (hitDist > widestHitDist) {
+                        widestHitDist = hitDist;
+                        widestIdx = i;
                     }
                 }
 
-                double dist = Mth.clamp(bestHitDist - 0.35, 1.4, 2.8);
-                dist = Math.max(1.0, dist - 0.45 * session.progress() + springDistOffset);
-
-                Vec3 camPos = anchor.add(bestDir.scale(dist));
-                float shake = getCurrentShakeIntensity();
-                if (shake > 0.001f) {
-                    double t = shakeTime + partialTick;
-                    camPos = camPos.add(
-                            Math.sin(t * 2.1) * 0.06 * shake,
-                            Math.cos(t * 2.7) * 0.05 * shake,
-                            Math.sin(t * 3.3) * 0.06 * shake
-                    );
+                // Candidate hysteresis lock: stay on current candidate unless obstructed (< 1.30),
+                // an alternative is >= +0.45 wider, and switch cooldown has elapsed.
+                if (lockedCandidateIdx < 0 || lockedCandidateIdx >= CANDIDATE_YAW_OFFSETS.length) {
+                    lockedCandidateIdx = widestIdx;
+                    candidateSwitchCooldown = CANDIDATE_SWITCH_COOLDOWN_TICKS;
+                } else if (session.state() == ExecutionState.GRAPPLING && candidateSwitchCooldown <= 0) {
+                    double currentDist = hitDists[lockedCandidateIdx];
+                    if (currentDist < 1.30 && widestHitDist >= currentDist + 0.45) {
+                        lockedCandidateIdx = widestIdx;
+                        candidateSwitchCooldown = CANDIDATE_SWITCH_COOLDOWN_TICKS;
+                    }
                 }
 
-                Vec3 lookVec = anchor.subtract(camPos).normalize();
-                float camYRot = (float) (Mth.atan2(-lookVec.x, lookVec.z) * Mth.RAD_TO_DEG);
-                float camXRot = (float) (-Math.asin(Mth.clamp(lookVec.y, -1.0, 1.0)) * Mth.RAD_TO_DEG);
+                Vec3 bestDir = dirs[lockedCandidateIdx];
+                double bestHitDist = hitDists[lockedCandidateIdx];
+
+                double dist = Mth.clamp(bestHitDist - 0.35, 1.35, 2.15);
+                dist = Math.max(1.0, dist - 0.25 * session.progress() + springDistOffset);
+
+                Vec3 targetCamPos = anchor.add(bestDir.scale(dist));
+                Vec3 lookVec = anchor.subtract(targetCamPos).normalize();
+                float targetYRot = (float) (Mth.atan2(-lookVec.x, lookVec.z) * Mth.RAD_TO_DEG);
+                float targetXRot = (float) (-Math.asin(Mth.clamp(lookVec.y, -1.0, 1.0)) * Mth.RAD_TO_DEG);
+
+                // Frame-time smooth damping from vanillaPos on first frame or from previous damped pose
+                long nowNanos = System.nanoTime();
+                double dt = (hasValidLastCam && lastFrameNanos > 0L)
+                        ? Mth.clamp((nowNanos - lastFrameNanos) * 1.0e-9, 0.001, 0.05)
+                        : 0.016;
+                lastFrameNanos = nowNanos;
+                float damp = 1.0f - (float) Math.exp(-14.0 * dt);
+
+                Vec3 prevPos = hasValidLastCam ? lastCamPos : vanillaPos;
+                float prevYRot = hasValidLastCam ? lastCamYRot : vanillaYRot;
+                float prevXRot = hasValidLastCam ? lastCamXRot : vanillaXRot;
+
+                Vec3 camPos = prevPos.lerp(targetCamPos, damp);
+                float camYRot = Mth.rotLerp(damp, prevYRot, targetYRot);
+                float camXRot = Mth.lerp(damp, prevXRot, targetXRot);
 
                 lastCamPos = camPos;
                 lastCamYRot = camYRot;
                 lastCamXRot = camXRot;
                 hasValidLastCam = true;
 
-                consumer.apply(camPos.x, camPos.y, camPos.z, camYRot, camXRot, true);
+                Vec3 finalPos = camPos;
+                float shake = getCurrentShakeIntensity();
+                if (shake > 0.001f) {
+                    double t = shakeTime + partialTick;
+                    finalPos = finalPos.add(
+                            Math.sin(t * 2.1) * 0.06 * shake,
+                            Math.cos(t * 2.7) * 0.05 * shake,
+                            Math.sin(t * 3.3) * 0.06 * shake
+                    );
+                }
+
+                consumer.apply(finalPos.x, finalPos.y, finalPos.z, camYRot, camXRot, true);
                 return;
             }
         }
+
+        lockedCandidateIdx = -1;
+        candidateSwitchCooldown = 0;
+        lastFrameNanos = 0L;
 
         if (returnTicksRemaining > 0 && hasValidLastCam) {
             float remaining = (returnTicksRemaining - partialTick) / (float) RETURN_BLEND_TICKS;

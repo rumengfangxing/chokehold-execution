@@ -4,20 +4,35 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
+import java.util.Arrays;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 
 public class C2STryExecutePacket {
+    private static final int MAX_CANDIDATES = 3;
     private static volatile BiConsumer<C2STryExecutePacket, ServerPlayer> handler = (pkt, player) -> {};
 
-    private final int targetEntityId;
+    private final int[] targetEntityIds;
 
     public C2STryExecutePacket(int targetEntityId) {
-        this.targetEntityId = targetEntityId;
+        this(new int[]{targetEntityId});
+    }
+
+    public C2STryExecutePacket(int... targetEntityIds) {
+        if (targetEntityIds == null || targetEntityIds.length == 0) {
+            this.targetEntityIds = new int[0];
+        } else {
+            int count = Math.min(MAX_CANDIDATES, targetEntityIds.length);
+            this.targetEntityIds = Arrays.copyOf(targetEntityIds, count);
+        }
+    }
+
+    public int[] getTargetEntityIds() {
+        return targetEntityIds.clone();
     }
 
     public int getTargetEntityId() {
-        return targetEntityId;
+        return targetEntityIds.length > 0 ? targetEntityIds[0] : -1;
     }
 
     public static void setHandler(BiConsumer<C2STryExecutePacket, ServerPlayer> serverHandler) {
@@ -25,11 +40,19 @@ public class C2STryExecutePacket {
     }
 
     public static void encode(C2STryExecutePacket pkt, FriendlyByteBuf buf) {
-        buf.writeInt(pkt.targetEntityId);
+        buf.writeVarInt(pkt.targetEntityIds.length);
+        for (int id : pkt.targetEntityIds) {
+            buf.writeVarInt(id);
+        }
     }
 
     public static C2STryExecutePacket decode(FriendlyByteBuf buf) {
-        return new C2STryExecutePacket(buf.readInt());
+        int count = Math.min(MAX_CANDIDATES, Math.max(0, buf.readVarInt()));
+        int[] ids = new int[count];
+        for (int i = 0; i < count; i++) {
+            ids[i] = buf.readVarInt();
+        }
+        return new C2STryExecutePacket(ids);
     }
 
     public static void handle(C2STryExecutePacket pkt, Supplier<NetworkEvent.Context> ctxSupplier) {

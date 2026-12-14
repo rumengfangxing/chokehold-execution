@@ -26,6 +26,7 @@ public class S2CSyncSessionPacket {
     private final int pendingEnemyDir;
     private final int enemyDirSwitchCountdown;
     private final boolean weaponExecute;
+    private final int hitTick;
 
     public S2CSyncSessionPacket(
             boolean active,
@@ -41,7 +42,8 @@ public class S2CSyncSessionPacket {
             int enemyDir,
             int pendingEnemyDir,
             int enemyDirSwitchCountdown,
-            boolean weaponExecute
+            boolean weaponExecute,
+            int hitTick
     ) {
         this.active = active;
         this.initiatorId = initiatorId;
@@ -57,12 +59,13 @@ public class S2CSyncSessionPacket {
         this.pendingEnemyDir = pendingEnemyDir;
         this.enemyDirSwitchCountdown = enemyDirSwitchCountdown;
         this.weaponExecute = weaponExecute;
+        this.hitTick = hitTick;
     }
 
     public static S2CSyncSessionPacket inactive(int initiatorId, int targetId) {
         return new S2CSyncSessionPacket(
                 false, initiatorId, targetId, ExecutionState.IDLE,
-                0, 0, 0.0f, 0.0f, 100.0f, 0, 0, 0, 0, false
+                0, 0, 0.0f, 0.0f, 100.0f, 0, 0, 0, 0, false, 0
         );
     }
 
@@ -122,6 +125,10 @@ public class S2CSyncSessionPacket {
         return weaponExecute;
     }
 
+    public int hitTick() {
+        return hitTick;
+    }
+
     public static void setHandler(Consumer<S2CSyncSessionPacket> clientHandler) {
         handler = clientHandler != null ? clientHandler : pkt -> {};
     }
@@ -141,6 +148,7 @@ public class S2CSyncSessionPacket {
         buf.writeByte(pkt.pendingEnemyDir);
         buf.writeVarInt(pkt.enemyDirSwitchCountdown);
         buf.writeBoolean(pkt.weaponExecute);
+        buf.writeVarInt(pkt.hitTick);
     }
 
     public static S2CSyncSessionPacket decode(FriendlyByteBuf buf) {
@@ -158,7 +166,8 @@ public class S2CSyncSessionPacket {
                 buf.readByte(),
                 buf.readByte(),
                 buf.readVarInt(),
-                buf.readBoolean()
+                buf.readBoolean(),
+                buf.readVarInt()
         );
     }
 

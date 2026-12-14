@@ -13,11 +13,11 @@ import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.fml.ModList;
@@ -86,16 +86,34 @@ public final class ExecutionLethalHandler {
             return SettlementResult.TOTEM_SAVED;
         }
 
-        // 2. Allow death-prevention mods listening to LivingDeathEvent to intervene
-        if (ForgeHooks.onLivingDeath(target, executionSource) && target.getHealth() > 0.0F) {
-            return SettlementResult.DEATH_PREVENTED;
+        // 2. Bypass hurt() damage-cap chains while preserving player kill credit, Looting, XP, and killed_by_player loot.
+        // Setting lastHurtByMob + lastHurtByPlayer (which also sets lastHurtByPlayerTime = 100) is required
+        // so dropAllDeathLoot() treats this as a player kill rather than an environmental death.
+        // target.die() internally fires ForgeHooks.onLivingDeath(target, executionSource) once.
+        float prevHealth = target.getHealth();
+        target.setLastHurtByMob(initiator);
+        if (initiator instanceof Player player) {
+            target.setLastHurtByPlayer(player);
         }
-
-        // 3. Bypass hurt() damage-cap chains while preserving kill credit, XP, loot, and advancements
         target.getCombatTracker().recordDamage(executionSource, target.getMaxHealth());
         target.setHealth(0.0F);
         target.die(executionSource);
+
+        if (!target.isDeadOrDying()) {
+            target.setHealth(DeathPrevention.resolveHealth(prevHealth, target.getHealth()));
+            return SettlementResult.DEATH_PREVENTED;
+        }
+
         return SettlementResult.KILLED;
+    }
+
+    static final class DeathPrevention {
+        private DeathPrevention() {
+        }
+
+        static float resolveHealth(float prevHealth, float currentHealth) {
+            return Math.max(1.0F, currentHealth <= 0.0F ? prevHealth : currentHealth);
+        }
     }
 
     private static void knockbackInitiator(LivingEntity initiator, LivingEntity target) {

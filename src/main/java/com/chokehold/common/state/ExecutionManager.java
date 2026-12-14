@@ -9,6 +9,7 @@ import com.chokehold.common.network.S2CExecutionEffectPacket;
 import com.chokehold.common.network.S2CSyncSessionPacket;
 import com.chokehold.common.sound.ExecutionSounds;
 import com.chokehold.config.ExecutionConfig;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -16,6 +17,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -27,6 +30,9 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SwordItem;
 import net.minecraft.world.item.TridentItem;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
@@ -194,14 +200,16 @@ public final class ExecutionManager {
     public void tickAll(MinecraftServer server) {
         // Tick cooldowns
         if (!cooldowns.isEmpty()) {
-            cooldowns.entrySet().removeIf(entry -> {
+            var it = cooldowns.entrySet().iterator();
+            while (it.hasNext()) {
+                var entry = it.next();
                 int next = entry.getValue() - 1;
                 if (next <= 0) {
-                    return true;
+                    it.remove();
+                } else {
+                    entry.setValue(next);
                 }
-                entry.setValue(next);
-                return false;
-            });
+            }
         }
 
         ExecutionDebuffHandler.tickResidualDebuffs();
@@ -226,8 +234,8 @@ public final class ExecutionManager {
             return;
         }
 
-        // During DASHING, target loss triggers WHIFFED instead of silent abort
-        if (session.getState() != ExecutionState.DASHING && session.getState() != ExecutionState.WHIFFED) {
+        // During DASHING or post-lethal EXECUTING, target loss does not trigger silent abort
+        if (session.shouldValidateTargetAlive()) {
             if (target == null || target.isRemoved() || !target.isAlive() || isOutOfWorld(target)
                     || target.level() != initiator.level()) {
                 abortSession(session, initiator, target, false, false, false);
@@ -272,6 +280,12 @@ public final class ExecutionManager {
         initiator.fallDistance = 0.0F;
         initiator.teleportTo(x, y, z);
 
+        initiator.serverLevel().sendParticles(
+                ParticleTypes.CLOUD,
+                x, y + 0.1, z,
+                2, 0.15, 0.05, 0.15, 0.02
+        );
+
         if (session.getStateTicks() >= maxTicks) {
             boolean missed = target == null
                     || target.isRemoved()
@@ -314,6 +328,9 @@ public final class ExecutionManager {
         ));
         session.setPendingEnemyDir(0);
 
+        freezeTargetMovement(target);
+        lockInitiatorBehindTarget(initiator, target, 0);
+
         NetworkHandler.sendToTrackingAndSelf(initiator, new S2CExecutionEffectPacket(
                 S2CExecutionEffectPacket.EffectType.DASH_HIT,
                 initiator.getId(),
@@ -325,9 +342,10 @@ public final class ExecutionManager {
                 target.getX(), target.getY(), target.getZ(),
                 ExecutionSounds.GRAPPLE_STRAIN.get(),
                 SoundSource.PLAYERS,
-                0.9F,
-                1.0F
+                0.35F,
+                0.92F + random.nextFloat() * 0.16F
         );
+        session.tryConsumeStrainSoundCooldown(0);
         syncSession(initiator, target, session, true);
     }
 
@@ -347,7 +365,7 @@ public final class ExecutionManager {
 
         // Lock target AI/velocity without setNoAi
         freezeTargetMovement(target);
-        lockInitiatorBehindTarget(initiator, target);
+        lockInitiatorBehindTarget(initiator, target, session.getStateTicks());
 
         int prevStacks = session.getDebuffStacks();
         int prevEnemyDir = session.getEnemyDir();
@@ -383,13 +401,25 @@ public final class ExecutionManager {
             ExecutionDebuffHandler.applyGrappleDebuffs(target, session.getDebuffStacks());
         }
 
-        if (session.getEnemyDir() != prevEnemyDir && !(target instanceof Player)) {
+        boolean enemySwitched = session.getEnemyDir() != prevEnemyDir && !(target instanceof Player);
+        if (enemySwitched) {
             NetworkHandler.sendToTrackingAndSelf(initiator, new S2CExecutionEffectPacket(
                     S2CExecutionEffectPacket.EffectType.GRAPPLE_DIR_SWITCH,
                     initiator.getId(),
                     target.getId(),
                     (float) session.getEnemyDir()
             ));
+        }
+
+        if ((enemySwitched || session.isInitiatorCountering()) && session.tryConsumeStrainSoundCooldown(20)) {
+            initiator.level().playSound(
+                    null,
+                    target.getX(), target.getY(), target.getZ(),
+                    ExecutionSounds.GRAPPLE_STRAIN.get(),
+                    SoundSource.PLAYERS,
+                    0.32F,
+                    0.92F + random.nextFloat() * 0.16F
+            );
         }
 
         if (!balanceOk) {
@@ -418,6 +448,15 @@ public final class ExecutionManager {
             return;
         }
 
+        if (session.getStateTicks() % 20 == 0) {
+            NetworkHandler.sendToTrackingAndSelf(initiator, new S2CExecutionEffectPacket(
+                    S2CExecutionEffectPacket.EffectType.GRAPPLE_STRUGGLE,
+                    initiator.getId(),
+                    target.getId(),
+                    0.5F + 0.5F * session.getProgress()
+            ));
+        }
+
         syncSession(initiator, target, session, true);
     }
 
@@ -430,13 +469,16 @@ public final class ExecutionManager {
         syncSession(initiator, target, session, true);
     }
 
-    private void tickExecuting(ServerPlayer initiator, LivingEntity target, ExecutionSession session) {
+    private void tickExecuting(ServerPlayer initiator, @Nullable LivingEntity target, ExecutionSession session) {
         session.incrementStateTicks();
-        freezeTargetMovement(target);
-        lockInitiatorBehindTarget(initiator, target);
+        boolean targetAlive = isTargetAliveInSameLevel(initiator, target);
+        if (session.shouldControlExecutingEntities(targetAlive)) {
+            freezeTargetMovement(target);
+            lockInitiatorBehindTarget(initiator, target, session.getStateTicks());
+        }
 
         int hitTick = ExecutionConfig.EXECUTING_HIT_TICK.get();
-        if (!session.isLethalSettled() && session.getStateTicks() >= hitTick) {
+        if (!session.isLethalSettled() && session.getStateTicks() >= hitTick && target != null) {
             session.setLethalSettled(true);
 
             S2CExecutionEffectPacket.EffectType finisherType = session.isWeaponExecute()
@@ -458,12 +500,6 @@ public final class ExecutionManager {
                     target.getId(),
                     1.0F
             ));
-            NetworkHandler.sendToTrackingAndSelf(target, new S2CExecutionEffectPacket(
-                    S2CExecutionEffectPacket.EffectType.IMPACT_FINISHER,
-                    initiator.getId(),
-                    target.getId(),
-                    1.0F
-            ));
 
             ExecutionLethalHandler.SettlementResult result = ExecutionLethalHandler.settleFinisher(initiator, target);
             if (result == ExecutionLethalHandler.SettlementResult.TOTEM_SAVED
@@ -472,12 +508,60 @@ public final class ExecutionManager {
                 abortSession(session, initiator, target, false, false, result == ExecutionLethalHandler.SettlementResult.TOTEM_SAVED);
                 return;
             }
+            if (result == ExecutionLethalHandler.SettlementResult.KILLED) {
+                grantExecutionRewards(initiator);
+            }
         }
 
         if (session.getStateTicks() >= session.getMaxStateTicks()) {
             abortSession(session, initiator, target, false, false, false);
         } else {
             syncSession(initiator, target, session, true);
+        }
+    }
+
+    private static void grantExecutionRewards(ServerPlayer initiator) {
+        if (!initiator.isAlive()) {
+            return;
+        }
+
+        float maxHealth = initiator.getMaxHealth();
+        float currentHealth = initiator.getHealth();
+        float healAmount = maxHealth * ExecutionConfig.REWARD_HEAL_MAX_HEALTH_RATIO.get().floatValue();
+        float missingHealth = Math.max(0.0F, maxHealth - currentHealth);
+        float actualHeal = Math.min(healAmount, missingHealth);
+        float overflow = Math.max(0.0F, healAmount - actualHeal);
+
+        if (healAmount > 0.0F) {
+            initiator.heal(healAmount);
+        }
+
+        if (ExecutionConfig.REWARD_OVERFLOW_TO_SHIELD.get() && overflow > 0.0F) {
+            int shieldTicks = ExecutionConfig.REWARD_SHIELD_DURATION_TICKS.get();
+            float maxShield = maxHealth * ExecutionConfig.REWARD_SHIELD_MAX_HEALTH_RATIO.get().floatValue();
+            if (shieldTicks > 0 && maxShield > 0.0F) {
+                initiator.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, shieldTicks, 0, false, true, true));
+                float targetShield = Math.min(maxShield, initiator.getAbsorptionAmount() + overflow);
+                if (targetShield > initiator.getAbsorptionAmount()) {
+                    initiator.setAbsorptionAmount(targetShield);
+                }
+            }
+        }
+
+        int resTicks = ExecutionConfig.REWARD_RESISTANCE_DURATION_TICKS.get();
+        if (resTicks > 0) {
+            initiator.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, resTicks, 0, false, true, true));
+        }
+
+        int spdTicks = ExecutionConfig.REWARD_SPEED_DURATION_TICKS.get();
+        if (spdTicks > 0) {
+            initiator.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, spdTicks, 0, false, true, true));
+        }
+
+        int foodRefund = ExecutionConfig.REWARD_FOOD_REFUND.get();
+        if (foodRefund > 0 && !initiator.isCreative() && !initiator.isSpectator()) {
+            var food = initiator.getFoodData();
+            food.setFoodLevel(Math.min(20, food.getFoodLevel() + foodRefund));
         }
     }
 
@@ -518,8 +602,8 @@ public final class ExecutionManager {
         if (initiator instanceof ServerPlayer spInitiator) {
             NetworkHandler.sendToTrackingAndSelf(spInitiator, inactivePacket);
         }
-        if (target instanceof ServerPlayer spTarget) {
-            NetworkHandler.sendToTrackingAndSelf(spTarget, inactivePacket);
+        if (target != null) {
+            NetworkHandler.sendToTrackingAndSelf(target, inactivePacket);
         }
     }
 
@@ -539,21 +623,55 @@ public final class ExecutionManager {
         target.hurtMarked = true;
     }
 
-    private static void lockInitiatorBehindTarget(ServerPlayer initiator, LivingEntity target) {
-        Vec3 targetLook = Vec3.directionFromRotation(0.0F, target.getYRot());
+    private static void lockInitiatorBehindTarget(ServerPlayer initiator, LivingEntity target, int stateTicks) {
+        float targetYaw = target.getYRot();
+        target.setYBodyRot(targetYaw);
+        target.setYHeadRot(targetYaw);
+        target.yBodyRotO = targetYaw;
+        target.yHeadRotO = targetYaw;
+
+        Vec3 targetLook = Vec3.directionFromRotation(0.0F, targetYaw);
         double offset = ExecutionConfig.GRAPPLE_OFFSET_DISTANCE.get();
+
+        Vec3 rayStart = target.position().add(0.0, Math.max(0.5, target.getBbHeight() * 0.5), 0.0);
+        Vec3 rayEnd = rayStart.subtract(targetLook.scale(offset + 0.35));
+        BlockHitResult hit = target.level().clip(new ClipContext(
+                rayStart,
+                rayEnd,
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                target
+        ));
+        if (hit.getType() != HitResult.Type.MISS) {
+            double hitDist = hit.getLocation().distanceTo(rayStart);
+            double safeOffset = Math.max(0.25, hitDist - 0.35);
+            offset = Math.min(offset, safeOffset);
+        }
+
         double x = target.getX() - targetLook.x * offset;
         double z = target.getZ() - targetLook.z * offset;
         double yOffset = target.getBbHeight() > initiator.getBbHeight()
-                ? Math.min(0.6, (target.getBbHeight() - initiator.getBbHeight()) * 0.6)
+                ? Math.min(0.85, (target.getBbHeight() - initiator.getBbHeight()) * 0.6)
                 : 0.0;
         double y = target.getY() + yOffset;
 
         initiator.setDeltaMovement(Vec3.ZERO);
         initiator.fallDistance = 0.0F;
-        initiator.setYRot(target.getYRot());
-        initiator.setYHeadRot(target.getYRot());
-        initiator.connection.teleport(x, y, z, target.getYRot(), initiator.getXRot());
+        initiator.setYRot(targetYaw);
+        initiator.setYBodyRot(targetYaw);
+        initiator.setYHeadRot(targetYaw);
+
+        if (initiator.position().distanceToSqr(x, y, z) > 0.06 * 0.06 || stateTicks % 2 == 0) {
+            initiator.connection.teleport(x, y, z, targetYaw, initiator.getXRot());
+        }
+    }
+
+    private static boolean isTargetAliveInSameLevel(ServerPlayer initiator, @Nullable LivingEntity target) {
+        return target != null
+                && !target.isRemoved()
+                && target.isAlive()
+                && !isOutOfWorld(target)
+                && target.level() == initiator.level();
     }
 
     private static boolean isUsingExecutionWeapon(LivingEntity initiator) {
@@ -600,7 +718,7 @@ public final class ExecutionManager {
             ExecutionSession session,
             boolean active
     ) {
-        S2CSyncSessionPacket pkt = session.toSyncPacket(active);
+        S2CSyncSessionPacket pkt = session.toSyncPacket(active, ExecutionConfig.EXECUTING_HIT_TICK.get());
         if (initiator != null) {
             NetworkHandler.sendToTrackingAndSelf(initiator, pkt);
         }

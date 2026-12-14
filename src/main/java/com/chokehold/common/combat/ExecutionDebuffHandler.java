@@ -8,6 +8,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 
+import java.lang.ref.WeakReference;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
@@ -121,7 +122,7 @@ public final class ExecutionDebuffHandler {
         Iterator<Map.Entry<UUID, ResidualEntry>> it = RESIDUAL_DEBUFFS.entrySet().iterator();
         while (it.hasNext()) {
             ResidualEntry entry = it.next().getValue();
-            LivingEntity entity = entry.entity;
+            LivingEntity entity = entry.entityRef.get();
             if (entity == null || entity.isRemoved() || !entity.isAlive()) {
                 it.remove();
                 continue;
@@ -137,9 +138,10 @@ public final class ExecutionDebuffHandler {
 
     public static void clearAll() {
         for (ResidualEntry entry : RESIDUAL_DEBUFFS.values()) {
-            if (entry.entity != null) {
-                removeModifier(entry.entity, Attributes.ATTACK_DAMAGE, GRAPPLE_ATTACK_DEBUFF_UUID);
-                removeModifier(entry.entity, Attributes.MOVEMENT_SPEED, GRAPPLE_SPEED_DEBUFF_UUID);
+            LivingEntity entity = entry.entityRef.get();
+            if (entity != null) {
+                removeModifier(entity, Attributes.ATTACK_DAMAGE, GRAPPLE_ATTACK_DEBUFF_UUID);
+                removeModifier(entity, Attributes.MOVEMENT_SPEED, GRAPPLE_SPEED_DEBUFF_UUID);
             }
         }
         RESIDUAL_DEBUFFS.clear();
@@ -171,11 +173,11 @@ public final class ExecutionDebuffHandler {
     }
 
     private static final class ResidualEntry {
-        final LivingEntity entity;
+        final WeakReference<LivingEntity> entityRef;
         int remainingTicks;
 
         ResidualEntry(LivingEntity entity, int remainingTicks) {
-            this.entity = entity;
+            this.entityRef = new WeakReference<>(entity);
             this.remainingTicks = remainingTicks;
         }
     }

@@ -9,6 +9,9 @@ public final class ExecutionClientConfig {
     public static final ForgeConfigSpec.BooleanValue ENABLE_CAMERA_ROLL;
     public static final ForgeConfigSpec.BooleanValue ENABLE_CAMERA_FOV_EFFECTS;
     public static final ForgeConfigSpec.BooleanValue ENABLE_FINISHER_HITSTOP;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_EXECUTE_PROMPT;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_EXECUTE_TARGET_MARKER;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_EXECUTE_FAIL_HINT;
 
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
@@ -26,6 +29,15 @@ public final class ExecutionClientConfig {
         ENABLE_FINISHER_HITSTOP = builder
                 .comment("Enable 3-tick client-side visual hitstop on finisher impact.")
                 .define("enableFinisherHitstop", true);
+        ENABLE_EXECUTE_PROMPT = builder
+                .comment("Show a keybind prompt below the crosshair when an execution target is ready.")
+                .define("enableExecutePrompt", true);
+        ENABLE_EXECUTE_TARGET_MARKER = builder
+                .comment("Show a diamond lock-on marker on the best executable target.")
+                .define("enableExecuteTargetMarker", true);
+        ENABLE_EXECUTE_FAIL_HINT = builder
+                .comment("Show a brief ActionBar reason when pressing the execute key cannot trigger.")
+                .define("enableExecuteFailHint", true);
         builder.pop();
 
         SPEC = builder.build();

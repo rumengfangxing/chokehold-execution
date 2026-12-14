@@ -4,6 +4,11 @@
     "minecraft:ender_dragon",
     "minecraft:wither",
     "minecraft:warden",
-    "minecraft:elder_guardian"
+    "minecraft:elder_guardian",
+    "minecraft:creeper",
+    "minecraft:blaze",
+    "minecraft:ghast",
+    "minecraft:shulker",
+    "minecraft:phantom"
   ]
 }

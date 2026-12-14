@@ -79,7 +79,8 @@ public final class ExecutionFormula {
     }
 
     public static double computeAttackRatio(double playerAttack, double targetAttack) {
-        return clamp(targetAttack / Math.max(playerAttack, 1.0), 0.25, 4.0);
+        double gripBaseline = Math.max(1.0, 1.0 + Math.max(0.0, playerAttack) * 0.35);
+        return clamp(targetAttack / gripBaseline, 0.35, 4.5);
     }
 
     public static double computeVolumeRatio(double playerVolume, double targetVolume) {
@@ -147,8 +148,9 @@ public final class ExecutionFormula {
             double volumeScale
     ) {
         double safeTargetHealth = Math.max(targetMaxHealth, 1.0);
+        double hpResistance = clamp(1.0 + Math.max(0.0, safeTargetHealth - 40.0) / 480.0, 1.0, 1.8);
         double stackContribution = Math.max(0, stacks) * (safeTargetHealth * healthFactor + playerAttack * attackFactor);
-        double divisor = Math.max(0.1, volumeBase + volumeScale * volumeRatio);
+        double divisor = Math.max(0.1, volumeBase + volumeScale * volumeRatio) * hpResistance;
         double currentPower = (playerAttack * playerAtkMultiplier + stackContribution) / divisor;
         return clamp(currentPower / safeTargetHealth, 0.0, 1.0);
     }
@@ -215,8 +217,8 @@ public final class ExecutionFormula {
         if (enemyDir == 0) {
             return 0.0;
         }
-        double stackFactor = Math.max(0.5, 1.0 - Math.max(0, stacks) * 0.025);
-        return enemyDir * baseDrift * (0.5 + 0.5 * attackRatio) * (0.6 + 0.4 * volumeRatio) * stackFactor;
+        double stackFactor = Math.max(0.65, 1.0 - Math.max(0, stacks) * 0.0175);
+        return enemyDir * baseDrift * (0.45 + 0.65 * attackRatio) * (0.6 + 0.4 * volumeRatio) * stackFactor;
     }
 
     public static boolean isWithinRearBlindSpot(

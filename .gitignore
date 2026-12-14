@@ -7,5 +7,7 @@ out/
 .vscode/
 *.log
 hs_err_pid*.log
+logs/
+chokehold_execution_outsource_src.zip
 .DS_Store
 Thumbs.db

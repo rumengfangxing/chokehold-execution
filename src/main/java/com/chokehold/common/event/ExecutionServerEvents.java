@@ -16,10 +16,12 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.AbstractIllager;
 import net.minecraft.world.entity.monster.AbstractSkeleton;
 import net.minecraft.world.entity.monster.EnderMan;
+import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.monster.Witch;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.piglin.Piglin;
@@ -226,86 +228,89 @@ public final class ExecutionServerEvents {
             return;
         }
 
-        Entity targetEntity = player.level().getEntity(pkt.getTargetEntityId());
-        if (!(targetEntity instanceof LivingEntity target) || target == player) {
-            return;
-        }
-        if (target.isRemoved() || !target.isAlive() || manager.isParticipating(target.getUUID())) {
-            return;
-        }
-
-        // Section 2.2: Spatial & line-of-sight checks
-        double dY = Math.abs(target.getY() - player.getY());
-        if (dY >= ExecutionConfig.MAX_VERTICAL_DIFF.get()) {
-            return;
-        }
-
-        double horizDist = Math.hypot(target.getX() - player.getX(), target.getZ() - player.getZ());
-        double moveSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
-        double maxRange = ExecutionFormula.maxHorizontalRange(moveSpeed);
-        if (horizDist > maxRange) {
-            return;
-        }
-
-        HitResult los = player.level().clip(new ClipContext(
-                player.getEyePosition(),
-                target.getBoundingBox().getCenter(),
-                ClipContext.Block.COLLIDER,
-                ClipContext.Fluid.NONE,
-                player
-        ));
-        if (los.getType() != HitResult.Type.MISS) {
-            return;
-        }
-
-        // Section 2.3: Target filtering
-        if (target.getType().is(EXECUTION_BLACKLIST_TAG)) {
-            return;
-        }
-        if (!target.getType().is(EXECUTION_WHITELIST_TAG) && !isDefaultHumanoidTarget(target)) {
-            return;
-        }
-        if (!ExecutionFormula.isValidHeightRatio(player.getBbHeight(), target.getBbHeight())) {
-            return;
-        }
-
-        if (target instanceof Player targetPlayer) {
-            if (!ExecutionConfig.ENABLE_PVP_EXECUTION.get()) {
-                return;
+        for (int targetEntityId : pkt.getTargetEntityIds()) {
+            Entity targetEntity = player.level().getEntity(targetEntityId);
+            if (!(targetEntity instanceof LivingEntity target) || target == player) {
+                continue;
             }
-            if (ExecutionConfig.REQUIRE_SNEAK_FOR_PVP.get() && !player.isCrouching()) {
-                return;
+            if (target.isRemoved() || !target.isAlive() || manager.isParticipating(target.getUUID())) {
+                continue;
             }
-            Vec3 look = targetPlayer.getLookAngle();
-            Vec3 toInitiator = player.position().subtract(targetPlayer.position());
-            if (!ExecutionFormula.isWithinRearBlindSpot(
-                    look.x, look.z,
-                    toInitiator.x, toInitiator.z,
-                    ExecutionConfig.PVP_BACKSTAB_ANGLE_DEGREES.get()
-            )) {
-                return;
-            }
-        } else if (target instanceof Mob mob) {
-            if (mob.getTarget() != null) {
-                return;
-            }
-            if (mob.getLastHurtByMob() == player
-                    && (mob.tickCount - mob.getLastHurtByMobTimestamp()) < ExecutionConfig.AGGRO_MEMORY_TICKS.get()) {
-                return;
-            }
-        }
 
-        // Consume food/saturation on dash start
-        if (consumesFood) {
-            consumeFoodOrSaturation(player, ExecutionConfig.FOOD_COST.get());
-        }
+            // Section 2.2: Spatial & line-of-sight checks
+            double dY = Math.abs(target.getY() - player.getY());
+            if (dY >= ExecutionConfig.MAX_VERTICAL_DIFF.get()) {
+                continue;
+            }
 
-        int dashTicks = ExecutionFormula.computeDashDurationTicks(horizDist);
-        manager.startDash(player, target, dashTicks);
+            double horizDist = Math.hypot(target.getX() - player.getX(), target.getZ() - player.getZ());
+            double moveSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+            double maxRange = ExecutionFormula.maxHorizontalRange(moveSpeed);
+            if (horizDist > maxRange) {
+                continue;
+            }
+
+            HitResult los = player.level().clip(new ClipContext(
+                    player.getEyePosition(),
+                    target.getBoundingBox().getCenter(),
+                    ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,
+                    player
+            ));
+            if (los.getType() != HitResult.Type.MISS) {
+                continue;
+            }
+
+            // Section 2.3: Target filtering
+            if (target.getType().is(EXECUTION_BLACKLIST_TAG)) {
+                continue;
+            }
+            if (!target.getType().is(EXECUTION_WHITELIST_TAG) && !isDefaultHumanoidTarget(target)) {
+                continue;
+            }
+            if (!ExecutionFormula.isValidHeightRatio(player.getBbHeight(), target.getBbHeight())) {
+                continue;
+            }
+
+            if (target instanceof Player targetPlayer) {
+                if (!ExecutionConfig.ENABLE_PVP_EXECUTION.get()) {
+                    continue;
+                }
+                if (ExecutionConfig.REQUIRE_SNEAK_FOR_PVP.get() && !player.isCrouching()) {
+                    continue;
+                }
+                Vec3 look = targetPlayer.getLookAngle();
+                Vec3 toInitiator = player.position().subtract(targetPlayer.position());
+                if (!ExecutionFormula.isWithinRearBlindSpot(
+                        look.x, look.z,
+                        toInitiator.x, toInitiator.z,
+                        ExecutionConfig.PVP_BACKSTAB_ANGLE_DEGREES.get()
+                )) {
+                    continue;
+                }
+            } else if (target instanceof Mob mob) {
+                if (mob.getTarget() != null) {
+                    continue;
+                }
+                if (mob.getLastHurtByMob() == player
+                        && (mob.tickCount - mob.getLastHurtByMobTimestamp()) < ExecutionConfig.AGGRO_MEMORY_TICKS.get()) {
+                    continue;
+                }
+            }
+
+            // Consume food/saturation on dash start
+            if (consumesFood) {
+                consumeFoodOrSaturation(player, ExecutionConfig.FOOD_COST.get());
+            }
+
+            int dashTicks = ExecutionFormula.computeDashDurationTicks(horizDist);
+            manager.startDash(player, target, dashTicks);
+            return;
+        }
     }
 
     private static boolean isDefaultHumanoidTarget(LivingEntity target) {
-        return target instanceof Player
+        if (target instanceof Player
                 || target instanceof AbstractVillager
                 || target instanceof AbstractIllager
                 || target instanceof Zombie
@@ -313,7 +318,12 @@ public final class ExecutionServerEvents {
                 || target instanceof Piglin
                 || target instanceof PiglinBrute
                 || target instanceof EnderMan
-                || target instanceof Witch;
+                || target instanceof Witch) {
+            return true;
+        }
+        return ExecutionConfig.ALLOW_ALL_QUALIFIED_MOBS.get()
+                && target instanceof Mob mob
+                && (mob instanceof Enemy || mob.getType().getCategory() == MobCategory.MONSTER);
     }
 
     private static void consumeFoodOrSaturation(ServerPlayer player, int cost) {

@@ -8,12 +8,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.server.packs.resources.ResourceManagerReloadListener;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.event.TickEvent;
@@ -44,6 +46,11 @@ public final class ClientExecutionEvents {
         event.registerAboveAll("execution_hud", new ExecutionHudOverlay());
     }
 
+    @SubscribeEvent
+    public static void onRegisterClientReloadListeners(RegisterClientReloadListenersEvent event) {
+        event.registerReloadListener((ResourceManagerReloadListener) ExecutionHudOverlay::reloadResourceFlags);
+    }
+
     private static void handleEffectPacket(S2CExecutionEffectPacket pkt) {
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
@@ -65,7 +72,6 @@ public final class ClientExecutionEvents {
                 if (involvesLocal) {
                     ExecutionCameraController.onGrappleLocked();
                 }
-                playSound(level, pos, ExecutionSounds.GRAPPLE_STRAIN.get(), 0.9f, 1.0f);
                 spawnParticles(level, ParticleTypes.CLOUD, pos, 8, 0.25, 0.05);
                 spawnParticles(level, ParticleTypes.CRIT, pos, 6, 0.20, 0.15);
             }
@@ -73,7 +79,6 @@ public final class ClientExecutionEvents {
                 if (involvesLocal) {
                     ExecutionCameraController.addTrauma(0.25f * Math.max(0.5f, pkt.getIntensity()));
                 }
-                playSound(level, pos, ExecutionSounds.GRAPPLE_STRAIN.get(), 0.65f, 0.95f + level.random.nextFloat() * 0.15f);
                 spawnParticles(level, ParticleTypes.CRIT, pos, 4, 0.22, 0.10);
             }
             case GRAPPLE_DIR_SWITCH -> {
@@ -98,7 +103,6 @@ public final class ClientExecutionEvents {
                 if (involvesLocal) {
                     ClientExecutionCache.triggerFinisherImpact();
                 }
-                playSound(level, pos, ExecutionSounds.NECK_SNAP.get(), 1.0f, 1.0f);
                 spawnParticles(level, ParticleTypes.CRIT, pos, 14, 0.25, 0.25);
                 spawnParticles(level, ParticleTypes.CLOUD, pos, 6, 0.20, 0.04);
             }
@@ -106,7 +110,6 @@ public final class ClientExecutionEvents {
                 if (involvesLocal) {
                     ClientExecutionCache.triggerFinisherImpact();
                 }
-                playSound(level, pos, ExecutionSounds.WEAPON_EXECUTE.get(), 1.0f, 1.0f);
                 level.addParticle(ParticleTypes.SWEEP_ATTACK, pos.x, pos.y - 0.2, pos.z, 0.0, 0.0, 0.0);
                 spawnParticles(level, ParticleTypes.CRIT, pos, 16, 0.30, 0.30);
             }
