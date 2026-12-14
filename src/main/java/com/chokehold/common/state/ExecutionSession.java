@@ -45,6 +45,7 @@ public class ExecutionSession {
     private boolean targetRightHeld;
 
     private boolean weaponExecute;
+    private ExecutionStyle executionStyle = ExecutionStyle.UNARMED;
     private boolean lethalSettled;
     private int lastStrainSoundTick = -100;
 
@@ -233,6 +234,20 @@ public class ExecutionSession {
 
     public void setWeaponExecute(boolean weaponExecute) {
         this.weaponExecute = weaponExecute;
+        if (!weaponExecute) {
+            this.executionStyle = ExecutionStyle.UNARMED;
+        } else if (this.executionStyle == ExecutionStyle.UNARMED) {
+            this.executionStyle = ExecutionStyle.SWORD;
+        }
+    }
+
+    public ExecutionStyle getExecutionStyle() {
+        return executionStyle;
+    }
+
+    public void setExecutionStyle(ExecutionStyle style) {
+        this.executionStyle = style != null ? style : ExecutionStyle.UNARMED;
+        this.weaponExecute = this.executionStyle.isWeapon();
     }
 
     public boolean isLethalSettled() {
@@ -378,7 +393,8 @@ public class ExecutionSession {
                 pendingEnemyDir,
                 enemyDirSwitchCountdown,
                 weaponExecute,
-                hitTick
+                hitTick,
+                executionStyle
         );
     }
 }

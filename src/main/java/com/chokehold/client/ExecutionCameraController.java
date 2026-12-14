@@ -1,9 +1,10 @@
 package com.chokehold.client;
 
 import com.chokehold.ChokeholdMod;
+import com.chokehold.client.anim.ExecutionAnimationRegistry;
+import com.chokehold.client.anim.ExecutionClip;
 import com.chokehold.common.state.ExecutionState;
 import com.chokehold.config.ExecutionClientConfig;
-import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -32,6 +33,7 @@ public final class ExecutionCameraController {
 
     private static float trauma = 0.0f;
     private static float impulseRoll = 0.0f;
+    private static float clipRoll = 0.0f;
     private static float springDistOffset = 0.0f;
     private static float springDistVelocity = 0.0f;
     private static float fovOffset = 0.0f;
@@ -52,6 +54,7 @@ public final class ExecutionCameraController {
     public static void reset() {
         trauma = 0.0f;
         impulseRoll = 0.0f;
+        clipRoll = 0.0f;
         springDistOffset = 0.0f;
         springDistVelocity = 0.0f;
         fovOffset = 0.0f;
@@ -106,6 +109,7 @@ public final class ExecutionCameraController {
         if (hasValidLastCam) {
             returnTicksRemaining = RETURN_BLEND_TICKS;
         }
+        clipRoll = 0.0f;
     }
 
     public static void tick() {
@@ -117,7 +121,6 @@ public final class ExecutionCameraController {
             impulseRoll = 0.0f;
         }
 
-        // Damped spring for overshoot on DASHING -> GRAPPLING
         float stiffness = 0.35f;
         float damping = 0.52f;
         float force = -stiffness * springDistOffset - damping * springDistVelocity;
@@ -128,7 +131,6 @@ public final class ExecutionCameraController {
             springDistVelocity = 0.0f;
         }
 
-        // FOV kick decay (rebounds within ~6 ticks)
         fovKick *= 0.62f;
         if (Math.abs(fovKick) < 0.05f) {
             fovKick = 0.0f;
@@ -140,6 +142,10 @@ public final class ExecutionCameraController {
         if (state == ExecutionState.GRAPPLING && session != null) {
             float minTrauma = 0.08f + 0.14f * session.progress() + 0.12f * Math.abs(session.balanceRatio());
             setMinTrauma(minTrauma);
+        }
+
+        if (state != ExecutionState.EXECUTING) {
+            clipRoll = Mth.lerp(0.35f, clipRoll, 0.0f);
         }
 
         float targetFov = computeTargetFovOffset(session, state);
@@ -167,19 +173,17 @@ public final class ExecutionCameraController {
             }
             return base;
         }
-        if (state == ExecutionState.EXECUTING) {
-            if (session != null && session.hitTick() > 0) {
-                int hitTick = session.hitTick();
-                int stateTicks = session.stateTicks();
-                if (stateTicks <= hitTick) {
-                    float windupT = Mth.clamp(stateTicks / (float) hitTick, 0.0f, 1.0f);
-                    return Mth.lerp(windupT * windupT, -5.0f, -14.0f) + fovKick;
-                }
-                int remaining = Math.max(1, session.maxStateTicks() - hitTick);
-                float zanshinT = Mth.clamp((stateTicks - hitTick) / (float) remaining, 0.0f, 1.0f);
-                return Mth.lerp(zanshinT * zanshinT, -14.0f, -2.0f) + fovKick;
+        if (state == ExecutionState.EXECUTING && session != null) {
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            if (clip != null) {
+                float hitTick = Math.max(1, session.hitTick());
+                float animTicks = ClientExecutionCache.isHitstopActive()
+                        ? ClientExecutionCache.getHitstopFreezeTick(hitTick)
+                        : session.stateTicks();
+                float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
+                return clip.sampleCamera(clipTick).fovOffset() + fovKick;
             }
-            return -14.0f + fovKick;
+            return -12.0f + fovKick;
         }
         return 0.0f;
     }
@@ -211,13 +215,32 @@ public final class ExecutionCameraController {
                     baseYaw = Mth.lerp(partialTick, livingTarget.yBodyRotO, livingTarget.yBodyRot);
                 }
 
+                // Sample per-style dynamic camera choreography during EXECUTING
+                ExecutionClip.CameraSample clipCam = ExecutionClip.CameraSample.ZERO;
+                if (session.state() == ExecutionState.EXECUTING) {
+                    ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+                    if (clip != null) {
+                        float hitTick = Math.max(1, session.hitTick());
+                        float animTicks = ClientExecutionCache.isHitstopActive()
+                                ? ClientExecutionCache.getHitstopFreezeTick(hitTick)
+                                : session.stateTicks() + partialTick;
+                        float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
+                        clipCam = clip.sampleCamera(clipTick);
+                        clipRoll = clipCam.rollOffset();
+                    }
+                }
+
                 Vec3[] dirs = new Vec3[CANDIDATE_YAW_OFFSETS.length];
                 double[] hitDists = new double[CANDIDATE_YAW_OFFSETS.length];
                 int widestIdx = 0;
                 double widestHitDist = -1.0;
 
                 for (int i = 0; i < CANDIDATE_YAW_OFFSETS.length; i++) {
-                    Vec3 dir = directionFromAngles(baseYaw + CANDIDATE_YAW_OFFSETS[i], CANDIDATE_PITCHES[i]);
+                    float yawSign = CANDIDATE_YAW_OFFSETS[i] >= 0 ? 1.0f : -1.0f;
+                    Vec3 dir = directionFromAngles(
+                            baseYaw + CANDIDATE_YAW_OFFSETS[i] + clipCam.yawOffset() * yawSign,
+                            CANDIDATE_PITCHES[i] + clipCam.pitchOffset()
+                    );
                     Vec3 rayEnd = anchor.add(dir.scale(RAY_LENGTH));
                     BlockHitResult hit = level.clip(new ClipContext(
                             anchor, rayEnd, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, cameraEntity
@@ -233,8 +256,6 @@ public final class ExecutionCameraController {
                     }
                 }
 
-                // Candidate hysteresis lock: stay on current candidate unless obstructed (< 1.30),
-                // an alternative is >= +0.45 wider, and switch cooldown has elapsed.
                 if (lockedCandidateIdx < 0 || lockedCandidateIdx >= CANDIDATE_YAW_OFFSETS.length) {
                     lockedCandidateIdx = widestIdx;
                     candidateSwitchCooldown = CANDIDATE_SWITCH_COOLDOWN_TICKS;
@@ -249,21 +270,20 @@ public final class ExecutionCameraController {
                 Vec3 bestDir = dirs[lockedCandidateIdx];
                 double bestHitDist = hitDists[lockedCandidateIdx];
 
-                double dist = Mth.clamp(bestHitDist - 0.35, 1.35, 2.15);
-                dist = Math.max(1.0, dist - 0.25 * session.progress() + springDistOffset);
+                double dist = Mth.clamp(bestHitDist - 0.35, 1.35, 2.25);
+                dist = Mth.clamp(dist - 0.25 * session.progress() + springDistOffset + clipCam.distOffset(), 1.05, Math.max(1.05, bestHitDist - 0.28));
 
                 Vec3 targetCamPos = anchor.add(bestDir.scale(dist));
                 Vec3 lookVec = anchor.subtract(targetCamPos).normalize();
                 float targetYRot = (float) (Mth.atan2(-lookVec.x, lookVec.z) * Mth.RAD_TO_DEG);
                 float targetXRot = (float) (-Math.asin(Mth.clamp(lookVec.y, -1.0, 1.0)) * Mth.RAD_TO_DEG);
 
-                // Frame-time smooth damping from vanillaPos on first frame or from previous damped pose
                 long nowNanos = System.nanoTime();
                 double dt = (hasValidLastCam && lastFrameNanos > 0L)
                         ? Mth.clamp((nowNanos - lastFrameNanos) * 1.0e-9, 0.001, 0.05)
                         : 0.016;
                 lastFrameNanos = nowNanos;
-                float damp = 1.0f - (float) Math.exp(-14.0 * dt);
+                float damp = 1.0f - (float) Math.exp(-15.0 * dt);
 
                 Vec3 prevPos = hasValidLastCam ? lastCamPos : vanillaPos;
                 float prevYRot = hasValidLastCam ? lastCamYRot : vanillaYRot;
@@ -328,7 +348,7 @@ public final class ExecutionCameraController {
     public static void onComputeCameraAngles(ViewportEvent.ComputeCameraAngles event) {
         ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getLocalSession();
         boolean active = session != null && session.active();
-        if (!active && trauma <= 0.001f && Math.abs(impulseRoll) <= 0.01f) {
+        if (!active && trauma <= 0.001f && Math.abs(impulseRoll) <= 0.01f && Math.abs(clipRoll) <= 0.01f) {
             return;
         }
 
@@ -343,10 +363,14 @@ public final class ExecutionCameraController {
             event.setRoll(event.getRoll() + rollNoise);
         }
 
-        if (active && session.state() == ExecutionState.GRAPPLING && ExecutionClientConfig.ENABLE_CAMERA_ROLL.get()) {
-            float baseRoll = session.balanceRatio() * 8.5f;
-            float dutchRoll = Mth.clamp(baseRoll + impulseRoll, -11.0f, 11.0f);
-            event.setRoll(event.getRoll() + dutchRoll);
+        if (ExecutionClientConfig.ENABLE_CAMERA_ROLL.get()) {
+            if (active && session.state() == ExecutionState.GRAPPLING) {
+                float baseRoll = session.balanceRatio() * 8.5f;
+                float dutchRoll = Mth.clamp(baseRoll + impulseRoll, -11.0f, 11.0f);
+                event.setRoll(event.getRoll() + dutchRoll);
+            } else if (Math.abs(clipRoll) > 0.01f) {
+                event.setRoll(event.getRoll() + Mth.clamp(clipRoll, -12.0f, 12.0f));
+            }
         }
     }
 

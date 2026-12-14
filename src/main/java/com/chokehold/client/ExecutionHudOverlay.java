@@ -36,8 +36,11 @@ public class ExecutionHudOverlay implements IGuiOverlay {
     private static volatile boolean hasGrappleHudTex = false;
     private static volatile boolean hasGrappleVignetteTex = false;
     private static volatile boolean hasImpactFlashTex = false;
+
     private static float previewFade = 0.0f;
-    private static long lastPreviewNanos = 0L;
+    private static float letterboxFade = 0.0f;
+    private static float smoothedBalance = 0.0f;
+    private static long lastFrameNanos = 0L;
     private static int lastPreviewTargetId = -1;
 
     public static void reloadResourceFlags(ResourceManager resourceManager) {
@@ -53,24 +56,56 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             return;
         }
 
-        int flashTicks = ClientExecutionCache.getImpactFlashTicksRemaining();
-        if (flashTicks > 0) {
-            renderImpactFlash(mc, guiGraphics, partialTick, screenWidth, screenHeight, flashTicks);
-        }
+        long now = System.nanoTime();
+        float dt = lastFrameNanos == 0L ? 0.016f : Mth.clamp((now - lastFrameNanos) / 1_000_000_000.0f, 0.001f, 0.1f);
+        lastFrameNanos = now;
 
         ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getLocalSession();
+        boolean inCinematic = session != null && session.active()
+                && (session.state() == ExecutionState.GRAPPLING || session.state() == ExecutionState.EXECUTING);
+
+        // Smooth top/bottom cinematic letterbox bars
+        if (ExecutionClientConfig.ENABLE_CINEMATIC_LETTERBOX.get()) {
+            letterboxFade = inCinematic
+                    ? Math.min(1.0f, letterboxFade + dt * 5.0f)
+                    : Math.max(0.0f, letterboxFade - dt * 4.5f);
+            if (letterboxFade > 0.005f) {
+                renderLetterbox(guiGraphics, screenWidth, screenHeight, easeOutCubic(letterboxFade));
+            }
+        } else {
+            letterboxFade = 0.0f;
+        }
+
+        int flashTicks = ClientExecutionCache.getImpactFlashTicksRemaining();
+        if (flashTicks > 0) {
+            renderImpactFlash(guiGraphics, partialTick, screenWidth, screenHeight, flashTicks);
+        }
+
         if (session == null || !session.active() || session.state() == ExecutionState.IDLE) {
-            renderExecutePreview(mc, guiGraphics, partialTick, screenWidth, screenHeight);
+            smoothedBalance = 0.0f;
+            renderExecutePreview(mc, guiGraphics, partialTick, dt, screenWidth, screenHeight);
             return;
         }
         previewFade = 0.0f;
-        lastPreviewNanos = 0L;
         if (session.state() != ExecutionState.GRAPPLING) {
             return;
         }
 
+        float damp = 1.0f - (float) Math.exp(-22.0 * dt);
+        smoothedBalance = Mth.lerp(damp, smoothedBalance, session.balanceRatio());
+
         renderVignette(mc, guiGraphics, screenWidth, screenHeight, session);
         renderGrappleBars(mc, guiGraphics, screenWidth, screenHeight, session);
+    }
+
+    private static void renderLetterbox(GuiGraphics guiGraphics, int screenWidth, int screenHeight, float eased) {
+        int barH = Math.max(10, Math.round(screenHeight * 0.062f * eased));
+        int alpha = ((int) (0xEE * eased)) << 24;
+        int rimAlpha = ((int) (0x44 * eased)) << 24;
+        guiGraphics.fill(0, 0, screenWidth, barH, alpha | 0x050608);
+        guiGraphics.fill(0, barH, screenWidth, barH + 1, rimAlpha | 0x6C7484);
+        guiGraphics.fill(0, screenHeight - barH, screenWidth, screenHeight, alpha | 0x050608);
+        guiGraphics.fill(0, screenHeight - barH - 1, screenWidth, screenHeight - barH, rimAlpha | 0x6C7484);
     }
 
     private static void renderVignette(
@@ -81,16 +116,16 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             ClientExecutionCache.SessionSnapshot session
     ) {
         float absBalance = Math.abs(session.balanceRatio());
-        boolean inDanger = absBalance > 0.75f;
-        float pulse = inDanger ? (0.65f + 0.35f * Mth.sin((mc.level != null ? mc.level.getGameTime() : 0) * 0.55f)) : 1.0f;
-        float alpha = Mth.clamp((0.20f + 0.45f * session.progress()) * pulse, 0.10f, 0.78f);
+        boolean inDanger = absBalance > 0.72f;
+        float pulse = inDanger ? (0.68f + 0.32f * Mth.sin((mc.level != null ? mc.level.getGameTime() : 0) * 0.55f)) : 1.0f;
+        float alpha = Mth.clamp((0.24f + 0.44f * session.progress()) * pulse, 0.12f, 0.76f);
 
         if (hasGrappleVignetteTex) {
             RenderSystem.enableBlend();
             if (inDanger) {
-                RenderSystem.setShaderColor(0.95f, 0.15f, 0.15f, alpha);
+                RenderSystem.setShaderColor(0.86f, 0.12f, 0.14f, alpha);
             } else {
-                RenderSystem.setShaderColor(0.05f, 0.05f, 0.08f, alpha);
+                RenderSystem.setShaderColor(0.03f, 0.04f, 0.06f, alpha);
             }
             guiGraphics.blit(GRAPPLE_VIGNETTE_TEX, 0, 0, 0, 0, screenWidth, screenHeight, screenWidth, screenHeight);
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
@@ -100,17 +135,16 @@ public class ExecutionHudOverlay implements IGuiOverlay {
 
         int edgeSize = Math.max(28, Math.min(screenWidth, screenHeight) / 6);
         int a = ((int) (alpha * 255.0f)) & 0xFF;
-        int edgeColor = inDanger ? ((a << 24) | 0xA81414) : ((a << 24) | 0x06060A);
-        int transparent = inDanger ? 0x00A81414 : 0x0006060A;
+        int edgeColor = inDanger ? ((a << 24) | 0x9C1418) : ((a << 24) | 0x050609);
+        int transparent = inDanger ? 0x009C1418 : 0x00050609;
 
         guiGraphics.fillGradient(0, 0, screenWidth, edgeSize, edgeColor, transparent);
         guiGraphics.fillGradient(0, screenHeight - edgeSize, screenWidth, screenHeight, transparent, edgeColor);
-        guiGraphics.fill(0, 0, edgeSize / 2, screenHeight, (a / 2 << 24) | (inDanger ? 0xA81414 : 0x06060A));
-        guiGraphics.fill(screenWidth - edgeSize / 2, 0, screenWidth, screenHeight, (a / 2 << 24) | (inDanger ? 0xA81414 : 0x06060A));
+        guiGraphics.fill(0, 0, edgeSize / 2, screenHeight, (a / 2 << 24) | (inDanger ? 0x9C1418 : 0x050609));
+        guiGraphics.fill(screenWidth - edgeSize / 2, 0, screenWidth, screenHeight, (a / 2 << 24) | (inDanger ? 0x9C1418 : 0x050609));
     }
 
     private static void renderImpactFlash(
-            Minecraft mc,
             GuiGraphics guiGraphics,
             float partialTick,
             int screenWidth,
@@ -118,14 +152,15 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             int flashTicks
     ) {
         float t = Mth.clamp((flashTicks - partialTick) / 3.0f, 0.0f, 1.0f);
-        float alpha = 0.18f * t;
+        float strength = ClientExecutionCache.getImpactFlashStrength();
+        float alpha = 0.24f * t * strength;
         if (alpha <= 0.005f) {
             return;
         }
 
         if (hasImpactFlashTex) {
             RenderSystem.enableBlend();
-            RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, alpha * 2.5f);
+            RenderSystem.setShaderColor(0.92f, 0.94f, 0.98f, Mth.clamp(alpha * 1.9f, 0.0f, 0.55f));
             guiGraphics.blit(IMPACT_FLASH_TEX, 0, 0, 0, 0, screenWidth, screenHeight, screenWidth, screenHeight);
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
             RenderSystem.disableBlend();
@@ -133,7 +168,7 @@ public class ExecutionHudOverlay implements IGuiOverlay {
         }
 
         int a = ((int) (alpha * 255.0f)) & 0xFF;
-        guiGraphics.fill(0, 0, screenWidth, screenHeight, (a << 24) | 0xFFFFFF);
+        guiGraphics.fill(0, 0, screenWidth, screenHeight, (a << 24) | 0xE6ECF5);
     }
 
     private static void renderGrappleBars(
@@ -144,15 +179,15 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             ClientExecutionCache.SessionSnapshot session
     ) {
         int centerX = screenWidth / 2;
-        int topY = screenHeight / 2 + 48;
+        int topY = screenHeight / 2 + 46;
         int barLeft = centerX - BAR_WIDTH / 2;
         int barRight = centerX + BAR_WIDTH / 2;
 
-        float balanceRatio = session.balanceRatio();
+        float balanceRatio = smoothedBalance;
         boolean inDanger = Math.abs(balanceRatio) > 0.60f;
         long gameTime = mc.level != null ? mc.level.getGameTime() : 0L;
-        float jitterX = inDanger ? Mth.sin(gameTime * 2.4f) * 1.8f : 0.0f;
-        float jitterY = inDanger ? Mth.cos(gameTime * 3.1f) * 0.9f : 0.0f;
+        float jitterX = inDanger ? Mth.sin(gameTime * 2.4f) * 1.6f : 0.0f;
+        float jitterY = inDanger ? Mth.cos(gameTime * 3.1f) * 0.8f : 0.0f;
 
         if (hasGrappleHudTex) {
             RenderSystem.enableBlend();
@@ -164,24 +199,32 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             }
             int cursorX = centerX + Math.round(balanceRatio * (BAR_WIDTH / 2.0f - 4.0f) + jitterX);
             int cursorY = topY + 1 + Math.round(jitterY);
-            guiGraphics.blit(GRAPPLE_HUD_TEX, cursorX - 4, cursorY, 168, 0, 8, 8, 256, 256);
+            int cursorU = inDanger ? 180 : 168;
+            guiGraphics.blit(GRAPPLE_HUD_TEX, cursorX - 4, cursorY, cursorU, 0, 8, 8, 256, 256);
+
+            // Direction-switch telegraph warning chevrons (uses synced pendingEnemyDir + countdown)
+            if (session.pendingEnemyDir() != 0 && session.enemyDirSwitchCountdown() > 0) {
+                float warnPulse = 0.55f + 0.45f * Mth.sin(gameTime * 0.9f);
+                RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, warnPulse);
+                if (session.pendingEnemyDir() < 0) {
+                    // Enemy about to shove left -> warn left side
+                    guiGraphics.blit(GRAPPLE_HUD_TEX, barLeft - 36, topY, 40, 36, 10, 10, 256, 256);
+                } else {
+                    // Enemy about to shove right -> warn right side
+                    guiGraphics.blit(GRAPPLE_HUD_TEX, barRight + 26, topY, 52, 36, 10, 10, 256, 256);
+                }
+                RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
+            }
             RenderSystem.disableBlend();
         } else {
-            // Balance bar background + border
             guiGraphics.fill(barLeft - 1, topY - 1, barRight + 1, topY + BALANCE_HEIGHT + 1, 0xCC09090C);
             guiGraphics.fill(barLeft, topY, barRight, topY + BALANCE_HEIGHT, 0xAA24262E);
-
-            // 20% left & right danger zones
             guiGraphics.fill(barLeft, topY, barLeft + DANGER_ZONE_WIDTH, topY + BALANCE_HEIGHT, 0x77C82828);
             guiGraphics.fill(barRight - DANGER_ZONE_WIDTH, topY, barRight, topY + BALANCE_HEIGHT, 0x77C82828);
-
-            // White center tick
             guiGraphics.fill(centerX - 1, topY - 1, centerX + 1, topY + BALANCE_HEIGHT + 1, 0xEEFFFFFF);
 
-            // Diamond cursor with high-frequency jitter in danger zone
             float cursorX = centerX + balanceRatio * (BAR_WIDTH / 2.0f - 4.0f) + jitterX;
             float cursorY = topY + BALANCE_HEIGHT / 2.0f + jitterY;
-
             PoseStack pose = guiGraphics.pose();
             pose.pushPose();
             pose.translate(cursorX, cursorY, 0.0f);
@@ -190,42 +233,38 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             guiGraphics.fill(-3, -3, 3, 3, inDanger ? 0xFFFF5555 : 0xFFFFFFFF);
             pose.popPose();
 
-            // Progress bar (gold -> crimson)
             int progTop = topY + BALANCE_HEIGHT + 4;
             guiGraphics.fill(barLeft - 1, progTop - 1, barRight + 1, progTop + PROGRESS_HEIGHT + 1, 0xCC09090C);
             guiGraphics.fill(barLeft, progTop, barRight, progTop + PROGRESS_HEIGHT, 0xAA1B1B22);
-
             int fillW = (int) (BAR_WIDTH * Mth.clamp(session.progress(), 0.0f, 1.0f));
             if (fillW > 0) {
-                // Horizontal gradient from dark gold (0xFFD49B27) to crimson (0xFFB81D2A)
-                int rightColor = lerpColor(0xFFD49B27, 0xFFB81D2A, session.progress());
-                guiGraphics.fillGradient(barLeft, progTop, barLeft + fillW, progTop + PROGRESS_HEIGHT, 0xFFD49B27, rightColor);
+                int rightColor = lerpColor(0xFFC8922E, 0xFFB41C28, session.progress());
+                guiGraphics.fillGradient(barLeft, progTop, barLeft + fillW, progTop + PROGRESS_HEIGHT, 0xFFC8922E, rightColor);
             }
         }
 
-        // Keycaps [A] and [D] with directional guidance highlight (both textured and fallback modes)
-        boolean highlightA = balanceRatio > 0.12f;
-        boolean highlightD = balanceRatio < -0.12f;
-        boolean blink = ((gameTime / 3) % 2) == 0;
-        renderKeycap(guiGraphics, mc.font, "A", barLeft - 20, topY - 2, highlightA && blink);
-        renderKeycap(guiGraphics, mc.font, "D", barRight + 6, topY - 2, highlightD && blink);
+        // Tactical keycaps [A] and [D] with smooth directional guidance
+        boolean highlightA = balanceRatio > 0.12f || session.pendingEnemyDir() > 0;
+        boolean highlightD = balanceRatio < -0.12f || session.pendingEnemyDir() < 0;
+        boolean pulseOn = ((gameTime / 4) % 2) == 0;
+        renderKeycap(guiGraphics, mc.font, "A", barLeft - 22, topY - 3, highlightA && pulseOn);
+        renderKeycap(guiGraphics, mc.font, "D", barRight + 6, topY - 3, highlightD && pulseOn);
 
-        // Hint text: Weakness x{stack}   [ALT] Release
         Component hint = Component.translatable("hud.chokehold_execution.grapple_hint", session.debuffStacks());
         int hintWidth = mc.font.width(hint);
-        guiGraphics.drawString(mc.font, hint, centerX - hintWidth / 2, topY + BALANCE_HEIGHT + PROGRESS_HEIGHT + 8, 0xFFEAEAEA, true);
+        guiGraphics.drawString(mc.font, hint, centerX - hintWidth / 2, topY + BALANCE_HEIGHT + PROGRESS_HEIGHT + 9, 0xFFDCE0E8, true);
     }
 
     private static void renderExecutePreview(
             Minecraft mc,
             GuiGraphics guiGraphics,
             float partialTick,
+            float dt,
             int screenWidth,
             int screenHeight
     ) {
         if (mc.screen != null) {
             previewFade = 0.0f;
-            lastPreviewNanos = 0L;
             return;
         }
 
@@ -234,10 +273,6 @@ public class ExecutionHudOverlay implements IGuiOverlay {
         if (activePreview) {
             lastPreviewTargetId = targetId;
         }
-
-        long now = System.nanoTime();
-        float dt = lastPreviewNanos == 0L ? 0.016f : Mth.clamp((now - lastPreviewNanos) / 1_000_000_000.0f, 0.001f, 0.1f);
-        lastPreviewNanos = now;
 
         if (activePreview) {
             previewFade = Math.min(1.0f, previewFade + dt * 4.5f);
@@ -250,8 +285,8 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             return;
         }
 
-        float eased = 1.0f - (1.0f - previewFade) * (1.0f - previewFade) * (1.0f - previewFade);
-        renderStealthShadowVignette(mc, guiGraphics, screenWidth, screenHeight, eased);
+        float eased = easeOutCubic(previewFade);
+        renderStealthShadowVignette(guiGraphics, screenWidth, screenHeight, eased);
 
         if (activePreview && ExecutionClientConfig.ENABLE_EXECUTE_TARGET_MARKER.get() && mc.level != null) {
             Entity target = mc.level.getEntity(lastPreviewTargetId);
@@ -266,36 +301,34 @@ public class ExecutionHudOverlay implements IGuiOverlay {
     }
 
     private static void renderStealthShadowVignette(
-            Minecraft mc,
             GuiGraphics guiGraphics,
             int screenWidth,
             int screenHeight,
             float fade
     ) {
-        // Subtle overall darkening + creeping inward edge shadow
-        int dimAlpha = ((int) (0.16f * fade * 255.0f)) & 0xFF;
+        int dimAlpha = ((int) (0.14f * fade * 255.0f)) & 0xFF;
         if (dimAlpha > 0) {
-            guiGraphics.fill(0, 0, screenWidth, screenHeight, (dimAlpha << 24) | 0x040408);
+            guiGraphics.fill(0, 0, screenWidth, screenHeight, (dimAlpha << 24) | 0x040508);
         }
 
         if (hasGrappleVignetteTex) {
             RenderSystem.enableBlend();
-            RenderSystem.setShaderColor(0.03f, 0.03f, 0.06f, 0.62f * fade);
+            RenderSystem.setShaderColor(0.02f, 0.03f, 0.05f, 0.60f * fade);
             guiGraphics.blit(GRAPPLE_VIGNETTE_TEX, 0, 0, 0, 0, screenWidth, screenHeight, screenWidth, screenHeight);
             RenderSystem.setShaderColor(1.0f, 1.0f, 1.0f, 1.0f);
             RenderSystem.disableBlend();
             return;
         }
 
-        int maxEdge = Math.max(48, (int) (Math.min(screenWidth, screenHeight) * 0.28f));
+        int maxEdge = Math.max(48, (int) (Math.min(screenWidth, screenHeight) * 0.26f));
         int edgeSize = Math.max(4, (int) (maxEdge * fade));
-        int edgeAlpha = ((int) (0.68f * fade * 255.0f)) & 0xFF;
-        int sideAlpha = ((int) (0.45f * fade * 255.0f)) & 0xFF;
-        int darkEdge = (edgeAlpha << 24) | 0x040408;
-        int darkSide = (sideAlpha << 24) | 0x040408;
+        int edgeAlpha = ((int) (0.64f * fade * 255.0f)) & 0xFF;
+        int sideAlpha = ((int) (0.42f * fade * 255.0f)) & 0xFF;
+        int darkEdge = (edgeAlpha << 24) | 0x040508;
+        int darkSide = (sideAlpha << 24) | 0x040508;
 
-        guiGraphics.fillGradient(0, 0, screenWidth, edgeSize, darkEdge, 0x00040408);
-        guiGraphics.fillGradient(0, screenHeight - edgeSize, screenWidth, screenHeight, 0x00040408, darkEdge);
+        guiGraphics.fillGradient(0, 0, screenWidth, edgeSize, darkEdge, 0x00040508);
+        guiGraphics.fillGradient(0, screenHeight - edgeSize, screenWidth, screenHeight, 0x00040508, darkEdge);
         guiGraphics.fill(0, 0, edgeSize / 2, screenHeight, darkSide);
         guiGraphics.fill(screenWidth - edgeSize / 2, 0, screenWidth, screenHeight, darkSide);
     }
@@ -314,33 +347,39 @@ public class ExecutionHudOverlay implements IGuiOverlay {
         String actionText = Component.translatable("hud.chokehold_execution.execute_prompt").getString();
 
         Font font = mc.font;
-        int keyW = Math.max(14, font.width(keyLabel) + 6);
+        int keyW = Math.max(16, font.width(keyLabel) + 8);
         int textW = font.width(actionText);
-        int totalW = keyW + 5 + textW + 10;
-        int boxH = 16;
+        int totalW = keyW + 7 + textW + 12;
+        int boxH = 18;
 
-        // Place cleanly in the lower HUD band above the hotbar so it never blocks the monster in center view
         int left = screenWidth / 2 - totalW / 2;
-        int top = Math.max(screenHeight / 2 + 64, screenHeight - 68);
+        int top = Math.max(screenHeight / 2 + 62, screenHeight - 70);
 
-        int borderA = ((int) (0xCC * fade)) << 24;
-        int bgA = ((int) (0xBB * fade)) << 24;
-        int badgeBorderA = ((int) (0xFF * fade)) << 24;
-        int badgeBgA = ((int) (0xDD * fade)) << 24;
+        int topRimA = ((int) (0xCC * fade)) << 24;
+        int botRimA = ((int) (0xEE * fade)) << 24;
+        int accentA = ((int) (0xDD * fade)) << 24;
+        int bgA = ((int) (0xC8 * fade)) << 24;
         int textA = Math.max(8, (int) (0xFF * fade)) << 24;
 
-        guiGraphics.fill(left - 1, top - 1, left + totalW + 1, top + boxH + 1, borderA | 0x8E2424);
-        guiGraphics.fill(left, top, left + totalW, top + boxH, bgA | 0x14151C);
+        // Sleek chamfered dark-metal tactical prompt bar
+        guiGraphics.fill(left, top, left + totalW, top + boxH, bgA | 0x111319);
+        guiGraphics.fill(left + 1, top - 1, left + totalW - 1, top, topRimA | 0x6F7888);
+        guiGraphics.fill(left + 1, top + boxH, left + totalW - 1, top + boxH + 1, botRimA | 0x0A0B0F);
+        // Subtle crimson left accent strip
+        guiGraphics.fill(left, top + 1, left + 2, top + boxH - 1, accentA | 0xB8242A);
 
-        int keyX = left + 4;
-        int keyY = top + 2;
-        guiGraphics.fill(keyX - 1, keyY - 1, keyX + keyW + 1, keyY + 12 + 1, badgeBorderA | 0xFFD15C);
-        guiGraphics.fill(keyX, keyY, keyX + keyW, keyY + 12, badgeBgA | 0x4B1C1C);
-        guiGraphics.drawString(font, keyLabel, keyX + (keyW - font.width(keyLabel)) / 2, keyY + 2, textA | 0xFFF0A8, false);
+        int keyX = left + 5;
+        int keyY = top + 3;
+        guiGraphics.fill(keyX - 1, keyY - 1, keyX + keyW + 1, keyY + 12 + 1, topRimA | 0xC8963A);
+        guiGraphics.fill(keyX, keyY, keyX + keyW, keyY + 12, bgA | 0x2B1814);
+        guiGraphics.drawString(font, keyLabel, keyX + (keyW - font.width(keyLabel)) / 2, keyY + 2, textA | 0xF5DC9C, false);
 
-        guiGraphics.drawString(font, actionText, keyX + keyW + 5, top + 4, textA | 0xF3E6C8, true);
+        guiGraphics.drawString(font, actionText, keyX + keyW + 6, top + 5, textA | 0xE2E6EE, true);
     }
 
+    /**
+     * Contracting 4-corner tactical assassination reticle with subtle breathing pulse.
+     */
     private static void renderTargetLockMarker(
             Minecraft mc,
             GuiGraphics guiGraphics,
@@ -382,32 +421,77 @@ public class ExecutionHudOverlay implements IGuiOverlay {
         float screenX = (float) ((ndcX * 0.5 + 0.5) * screenWidth);
         float screenY = (float) ((0.5 - ndcY * 0.5) * screenHeight);
 
-        float pulse = 1.0f + 0.12f * Mth.sin((mc.level.getGameTime() + partialTick) * 0.35f);
-        int outerA = ((int) (0xEE * fade)) << 24;
-        int midA = ((int) (0xD9 * fade)) << 24;
-        int coreA = ((int) (0xFF * fade)) << 24;
+        // Reticle snaps inward as fade completes, then breathes gently
+        float breathe = 0.6f * Mth.sin((mc.level.getGameTime() + partialTick) * 0.28f);
+        int radius = Math.round(Mth.lerp(fade, 14.0f, 8.0f) + breathe);
+        int arm = 4;
+
+        int shadowA = ((int) (0xAA * fade)) << 24;
+        int bracketA = ((int) (0xEE * fade)) << 24;
+        int dotA = ((int) (0xFF * fade)) << 24;
+
         PoseStack pose = guiGraphics.pose();
         pose.pushPose();
         pose.translate(screenX, screenY, 0.0f);
-        pose.scale(pulse, pulse, 1.0f);
-        pose.mulPose(Axis.ZP.rotationDegrees(45.0f));
-        guiGraphics.fill(-5, -5, 5, 5, outerA | 0x180808);
-        guiGraphics.fill(-4, -4, 4, 4, midA | 0xD92B2B);
-        guiGraphics.fill(-2, -2, 2, 2, coreA | 0xFFD15C);
+
+        int shadowCol = shadowA | 0x0A0B0F;
+        int bracketCol = bracketA | 0xE2E6EE;
+        int coreCol = dotA | 0xD6282E;
+
+        // Top-left bracket
+        guiGraphics.fill(-radius - 1, -radius - 1, -radius + arm + 1, -radius + 2, shadowCol);
+        guiGraphics.fill(-radius - 1, -radius - 1, -radius + 2, -radius + arm + 1, shadowCol);
+        guiGraphics.fill(-radius, -radius, -radius + arm, -radius + 1, bracketCol);
+        guiGraphics.fill(-radius, -radius, -radius + 1, -radius + arm, bracketCol);
+
+        // Top-right bracket
+        guiGraphics.fill(radius - arm - 1, -radius - 1, radius + 1, -radius + 2, shadowCol);
+        guiGraphics.fill(radius - 2, -radius - 1, radius + 1, -radius + arm + 1, shadowCol);
+        guiGraphics.fill(radius - arm, -radius, radius, -radius + 1, bracketCol);
+        guiGraphics.fill(radius - 1, -radius, radius, -radius + arm, bracketCol);
+
+        // Bottom-left bracket
+        guiGraphics.fill(-radius - 1, radius - 2, -radius + arm + 1, radius + 1, shadowCol);
+        guiGraphics.fill(-radius - 1, radius - arm - 1, -radius + 2, radius + 1, shadowCol);
+        guiGraphics.fill(-radius, radius - 1, -radius + arm, radius, bracketCol);
+        guiGraphics.fill(-radius, radius - arm, -radius + 1, radius, bracketCol);
+
+        // Bottom-right bracket
+        guiGraphics.fill(radius - arm - 1, radius - 2, radius + 1, radius + 1, shadowCol);
+        guiGraphics.fill(radius - 2, radius - arm - 1, radius + 1, radius + 1, shadowCol);
+        guiGraphics.fill(radius - arm, radius - 1, radius, radius, bracketCol);
+        guiGraphics.fill(radius - 1, radius - arm, radius, radius, bracketCol);
+
+        // Subtle crimson center lethal pip
+        guiGraphics.fill(-2, -2, 2, 2, shadowCol);
+        guiGraphics.fill(-1, -1, 1, 1, coreCol);
+
         pose.popPose();
     }
 
     private static void renderKeycap(GuiGraphics guiGraphics, Font font, String label, int x, int y, boolean highlighted) {
+        int textColor = highlighted ? 0xFFFFF0B8 : 0xFFD0D6E0;
+        if (hasGrappleHudTex) {
+            RenderSystem.enableBlend();
+            guiGraphics.blit(GRAPPLE_HUD_TEX, x, y, highlighted ? 20 : 0, 36, 16, 16, 256, 256);
+            RenderSystem.disableBlend();
+            int textW = font.width(label);
+            guiGraphics.drawString(font, label, x + (16 - textW) / 2, y + 4, textColor, false);
+            return;
+        }
         int w = 14;
         int h = 14;
-        int border = highlighted ? 0xFFFFD15C : 0xAA555866;
-        int bg = highlighted ? 0xDD6B4B16 : 0xBB1C1D24;
-        int textColor = highlighted ? 0xFFFFF0A8 : 0xFFD0D4DC;
-
+        int border = highlighted ? 0xFFD8A444 : 0xAA555866;
+        int bg = highlighted ? 0xDD6B4616 : 0xBB1C1D24;
         guiGraphics.fill(x - 1, y - 1, x + w + 1, y + h + 1, border);
         guiGraphics.fill(x, y, x + w, y + h, bg);
         int textW = font.width(label);
         guiGraphics.drawString(font, label, x + (w - textW) / 2, y + 3, textColor, false);
+    }
+
+    private static float easeOutCubic(float t) {
+        float inv = 1.0f - t;
+        return 1.0f - inv * inv * inv;
     }
 
     private static int lerpColor(int colorA, int colorB, float t) {

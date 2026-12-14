@@ -1,6 +1,7 @@
 package com.chokehold.common.network;
 
 import com.chokehold.common.state.ExecutionState;
+import com.chokehold.common.state.ExecutionStyle;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -27,6 +28,7 @@ public class S2CSyncSessionPacket {
     private final int enemyDirSwitchCountdown;
     private final boolean weaponExecute;
     private final int hitTick;
+    private final ExecutionStyle executionStyle;
 
     public S2CSyncSessionPacket(
             boolean active,
@@ -45,6 +47,29 @@ public class S2CSyncSessionPacket {
             boolean weaponExecute,
             int hitTick
     ) {
+        this(active, initiatorId, targetId, state, stateTicks, maxStateTicks, progress, balance, maxBalance,
+                debuffStacks, enemyDir, pendingEnemyDir, enemyDirSwitchCountdown, weaponExecute, hitTick,
+                weaponExecute ? ExecutionStyle.SWORD : ExecutionStyle.UNARMED);
+    }
+
+    public S2CSyncSessionPacket(
+            boolean active,
+            int initiatorId,
+            int targetId,
+            ExecutionState state,
+            int stateTicks,
+            int maxStateTicks,
+            float progress,
+            float balance,
+            float maxBalance,
+            int debuffStacks,
+            int enemyDir,
+            int pendingEnemyDir,
+            int enemyDirSwitchCountdown,
+            boolean weaponExecute,
+            int hitTick,
+            ExecutionStyle executionStyle
+    ) {
         this.active = active;
         this.initiatorId = initiatorId;
         this.targetId = targetId;
@@ -60,6 +85,7 @@ public class S2CSyncSessionPacket {
         this.enemyDirSwitchCountdown = enemyDirSwitchCountdown;
         this.weaponExecute = weaponExecute;
         this.hitTick = hitTick;
+        this.executionStyle = executionStyle != null ? executionStyle : (weaponExecute ? ExecutionStyle.SWORD : ExecutionStyle.UNARMED);
     }
 
     public static S2CSyncSessionPacket inactive(int initiatorId, int targetId) {
@@ -129,6 +155,10 @@ public class S2CSyncSessionPacket {
         return hitTick;
     }
 
+    public ExecutionStyle getExecutionStyle() {
+        return executionStyle;
+    }
+
     public static void setHandler(Consumer<S2CSyncSessionPacket> clientHandler) {
         handler = clientHandler != null ? clientHandler : pkt -> {};
     }
@@ -149,6 +179,7 @@ public class S2CSyncSessionPacket {
         buf.writeVarInt(pkt.enemyDirSwitchCountdown);
         buf.writeBoolean(pkt.weaponExecute);
         buf.writeVarInt(pkt.hitTick);
+        buf.writeEnum(pkt.executionStyle);
     }
 
     public static S2CSyncSessionPacket decode(FriendlyByteBuf buf) {
@@ -167,7 +198,8 @@ public class S2CSyncSessionPacket {
                 buf.readByte(),
                 buf.readVarInt(),
                 buf.readBoolean(),
-                buf.readVarInt()
+                buf.readVarInt(),
+                buf.readEnum(ExecutionStyle.class)
         );
     }
 

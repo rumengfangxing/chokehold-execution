@@ -2,6 +2,7 @@ package com.chokehold.common.state;
 
 import com.chokehold.ChokeholdMod;
 import com.chokehold.common.combat.ExecutionDebuffHandler;
+import com.chokehold.common.compat.BetterCombatCompat;
 import com.chokehold.common.combat.ExecutionLethalHandler;
 import com.chokehold.common.math.ExecutionFormula;
 import com.chokehold.common.network.NetworkHandler;
@@ -461,8 +462,8 @@ public final class ExecutionManager {
     }
 
     private void enterExecuting(ServerPlayer initiator, LivingEntity target, ExecutionSession session) {
-        boolean weapon = isUsingExecutionWeapon(initiator);
-        session.setWeaponExecute(weapon);
+        ExecutionStyle style = BetterCombatCompat.resolveStyle(initiator);
+        session.setExecutionStyle(style);
         session.setLethalSettled(false);
         session.setProgress(1.0F);
         session.setState(ExecutionState.EXECUTING, ExecutionConfig.EXECUTING_DURATION_TICKS.get());

@@ -1,6 +1,8 @@
 package com.chokehold.client;
 
 import com.chokehold.ChokeholdMod;
+import com.chokehold.client.anim.ExecutionAnimationRegistry;
+import com.chokehold.client.vfx.ExecutionVfxRenderer;
 import com.chokehold.common.network.S2CExecutionEffectPacket;
 import com.chokehold.common.network.S2CSyncSessionPacket;
 import com.chokehold.common.sound.ExecutionSounds;
@@ -48,7 +50,10 @@ public final class ClientExecutionEvents {
 
     @SubscribeEvent
     public static void onRegisterClientReloadListeners(RegisterClientReloadListenersEvent event) {
-        event.registerReloadListener((ResourceManagerReloadListener) ExecutionHudOverlay::reloadResourceFlags);
+        event.registerReloadListener((ResourceManagerReloadListener) rm -> {
+            ExecutionHudOverlay.reloadResourceFlags(rm);
+            ExecutionAnimationRegistry.reload(rm);
+        });
     }
 
     private static void handleEffectPacket(S2CExecutionEffectPacket pkt) {
@@ -63,6 +68,8 @@ public final class ClientExecutionEvents {
         Vec3 pos = target != null
                 ? target.getEyePosition()
                 : (initiator != null ? initiator.getEyePosition() : (mc.player != null ? mc.player.getEyePosition() : Vec3.ZERO));
+        Vec3 footPos = target != null ? target.position() : pos.subtract(0.0, 1.2, 0.0);
+        float yaw = initiator != null ? initiator.getYRot() : (target != null ? target.getYRot() : 0.0f);
 
         boolean involvesLocal = mc.player != null
                 && (mc.player.getId() == pkt.getInitiatorId() || mc.player.getId() == pkt.getTargetId());
@@ -72,20 +79,21 @@ public final class ClientExecutionEvents {
                 if (involvesLocal) {
                     ExecutionCameraController.onGrappleLocked();
                 }
-                spawnParticles(level, ParticleTypes.CLOUD, pos, 8, 0.25, 0.05);
-                spawnParticles(level, ParticleTypes.CRIT, pos, 6, 0.20, 0.15);
+                ExecutionVfxRenderer.spawnGroundDust(level, footPos, 0.75f);
+                spawnParticles(level, ParticleTypes.CRIT, pos, 5, 0.18, 0.12);
             }
             case GRAPPLE_STRUGGLE -> {
                 if (involvesLocal) {
                     ExecutionCameraController.addTrauma(0.25f * Math.max(0.5f, pkt.getIntensity()));
                 }
-                spawnParticles(level, ParticleTypes.CRIT, pos, 4, 0.22, 0.10);
+                ExecutionVfxRenderer.spawnGroundDust(level, footPos, 0.35f * Math.max(0.5f, pkt.getIntensity()));
             }
             case GRAPPLE_DIR_SWITCH -> {
                 if (involvesLocal) {
                     int dir = pkt.getIntensity() >= 0.0f ? 1 : -1;
                     ExecutionCameraController.onDirectionImpulse(dir);
                 }
+                ExecutionVfxRenderer.spawnGroundDust(level, footPos, 0.30f);
             }
             case IMPACT_EXTERNAL_HIT -> {
                 if (involvesLocal) {
@@ -103,15 +111,15 @@ public final class ClientExecutionEvents {
                 if (involvesLocal) {
                     ClientExecutionCache.triggerFinisherImpact();
                 }
-                spawnParticles(level, ParticleTypes.CRIT, pos, 14, 0.25, 0.25);
-                spawnParticles(level, ParticleTypes.CLOUD, pos, 6, 0.20, 0.04);
+                ExecutionVfxRenderer.spawnGroundDust(level, footPos, 0.65f);
+                spawnParticles(level, ParticleTypes.CRIT, pos, 8, 0.20, 0.22);
             }
             case FINISHER_WEAPON -> {
                 if (involvesLocal) {
                     ClientExecutionCache.triggerFinisherImpact();
                 }
-                level.addParticle(ParticleTypes.SWEEP_ATTACK, pos.x, pos.y - 0.2, pos.z, 0.0, 0.0, 0.0);
-                spawnParticles(level, ParticleTypes.CRIT, pos, 16, 0.30, 0.30);
+                ExecutionVfxRenderer.spawnBloodBurst(level, pos.subtract(0.0, 0.2, 0.0), yaw, 0.75f);
+                spawnParticles(level, ParticleTypes.CRIT, pos, 10, 0.25, 0.24);
             }
             case TOTEM_SAVED -> {
                 if (involvesLocal) {
@@ -151,6 +159,7 @@ public final class ClientExecutionEvents {
             }
             ClientExecutionCache.tick();
             ExecutionCameraController.tick();
+            ExecutionVfxRenderer.tick();
             ExecutionKeybinds.onClientTick();
         }
 

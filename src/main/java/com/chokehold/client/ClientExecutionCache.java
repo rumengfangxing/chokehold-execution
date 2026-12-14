@@ -1,12 +1,16 @@
 package com.chokehold.client;
 
+import com.chokehold.client.vfx.ExecutionVfxRenderer;
 import com.chokehold.common.network.S2CSyncSessionPacket;
 import com.chokehold.common.state.ExecutionState;
+import com.chokehold.common.state.ExecutionStyle;
 import com.chokehold.config.ExecutionClientConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 
 import javax.annotation.Nullable;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -26,7 +30,8 @@ public final class ClientExecutionCache {
             int pendingEnemyDir,
             int enemyDirSwitchCountdown,
             boolean weaponExecute,
-            int hitTick
+            int hitTick,
+            ExecutionStyle executionStyle
     ) {
         public float balanceRatio() {
             if (maxBalance <= 0.0f) {
@@ -42,7 +47,9 @@ public final class ClientExecutionCache {
     private static int lastLocalEnemyDir = 0;
     private static boolean hitstopTriggeredForFinisher = false;
     private static int hitstopTicksRemaining = 0;
+    private static float hitstopFreezeTick = -1.0f;
     private static int impactFlashTicksRemaining = 0;
+    private static float impactFlashStrength = 1.0f;
 
     private ClientExecutionCache() {
     }
@@ -63,7 +70,8 @@ public final class ClientExecutionCache {
                 pkt.getPendingEnemyDir(),
                 pkt.getEnemyDirSwitchCountdown(),
                 pkt.isWeaponExecute(),
-                pkt.hitTick()
+                pkt.hitTick(),
+                pkt.getExecutionStyle()
         );
 
         if (!pkt.isActive() || pkt.getState() == ExecutionState.IDLE) {
@@ -88,6 +96,7 @@ public final class ClientExecutionCache {
         } else if (lastLocalState != ExecutionState.IDLE && newState == ExecutionState.IDLE) {
             ExecutionCameraController.onExecutionEnded();
             hitstopTriggeredForFinisher = false;
+            hitstopFreezeTick = -1.0f;
         }
 
         if (newState != ExecutionState.GRAPPLING) {
@@ -98,9 +107,26 @@ public final class ClientExecutionCache {
 
         if (newState != ExecutionState.EXECUTING) {
             hitstopTriggeredForFinisher = false;
+            hitstopFreezeTick = -1.0f;
         }
 
         lastLocalState = newState;
+    }
+
+    /**
+     * Triggers a lighter mid-combo hitstop & micro-shake for two-beat finishers (e.g. dagger rib stab).
+     */
+    public static void triggerSubImpact(float intensity) {
+        SessionSnapshot local = getLocalSession();
+        if (ExecutionClientConfig.ENABLE_FINISHER_HITSTOP.get()) {
+            hitstopTicksRemaining = Math.max(hitstopTicksRemaining, 2);
+            if (local != null) {
+                hitstopFreezeTick = local.stateTicks();
+            }
+        }
+        impactFlashTicksRemaining = Math.max(impactFlashTicksRemaining, 2);
+        impactFlashStrength = Math.max(impactFlashStrength, 0.45f * intensity);
+        ExecutionCameraController.addTrauma(0.50f * intensity);
     }
 
     public static void triggerFinisherImpact() {
@@ -108,20 +134,36 @@ public final class ClientExecutionCache {
             return;
         }
         hitstopTriggeredForFinisher = true;
+        SessionSnapshot local = getLocalSession();
         if (ExecutionClientConfig.ENABLE_FINISHER_HITSTOP.get()) {
             hitstopTicksRemaining = 4;
+            hitstopFreezeTick = local != null ? Math.max(1.0f, local.hitTick()) : -1.0f;
         }
         impactFlashTicksRemaining = 3;
+        impactFlashStrength = 1.0f;
         ExecutionCameraController.onFinisherImpact();
     }
 
     public static void tick() {
         if (hitstopTicksRemaining > 0) {
             hitstopTicksRemaining--;
+            if (hitstopTicksRemaining == 0) {
+                hitstopFreezeTick = -1.0f;
+            }
         }
         if (impactFlashTicksRemaining > 0) {
             impactFlashTicksRemaining--;
         }
+    }
+
+    public static Collection<SessionSnapshot> getActiveSessions() {
+        Map<Integer, SessionSnapshot> uniqueByInitiator = new HashMap<>();
+        for (SessionSnapshot s : SESSIONS_BY_ENTITY.values()) {
+            if (s.active()) {
+                uniqueByInitiator.putIfAbsent(s.initiatorId(), s);
+            }
+        }
+        return uniqueByInitiator.values();
     }
 
     @Nullable
@@ -157,8 +199,16 @@ public final class ClientExecutionCache {
         return hitstopTicksRemaining > 0;
     }
 
+    public static float getHitstopFreezeTick(float defaultTick) {
+        return hitstopFreezeTick >= 0.0f ? hitstopFreezeTick : defaultTick;
+    }
+
     public static int getImpactFlashTicksRemaining() {
         return impactFlashTicksRemaining;
+    }
+
+    public static float getImpactFlashStrength() {
+        return impactFlashStrength;
     }
 
     @Nullable
@@ -173,7 +223,10 @@ public final class ClientExecutionCache {
         lastLocalEnemyDir = 0;
         hitstopTriggeredForFinisher = false;
         hitstopTicksRemaining = 0;
+        hitstopFreezeTick = -1.0f;
         impactFlashTicksRemaining = 0;
+        impactFlashStrength = 1.0f;
         ExecutionCameraController.reset();
+        ExecutionVfxRenderer.clear();
     }
 }

@@ -1,5 +1,8 @@
 package com.chokehold.client;
 
+import com.chokehold.client.anim.ExecutionAnimationRegistry;
+import com.chokehold.client.anim.ExecutionClip;
+import com.chokehold.client.anim.PoseTransform;
 import com.chokehold.common.state.ExecutionState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HierarchicalModel;
@@ -14,7 +17,13 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.WeakHashMap;
 
+/**
+ * Drives execution poses via the custom JSON keyframe pipeline (ExecutionClip)
+ * with smooth cross-fade blending and Better Combat / playerAnimator pivot hygiene.
+ */
 public final class ExecutionAnimationHandler {
+    private static final float TRANSITION_BLEND_TICKS = 3.0f;
+
     private static final Set<HumanoidModel<?>> MODIFIED_MODELS =
             Collections.newSetFromMap(new WeakHashMap<>());
     private static final Set<HierarchicalModel<?>> MODIFIED_HIERARCHICAL_MODELS =
@@ -38,10 +47,7 @@ public final class ExecutionAnimationHandler {
         }
 
         MODIFIED_MODELS.add(model);
-        model.head.zRot = 0.0f;
-        model.body.zRot = 0.0f;
-        model.leftLeg.zRot = 0.0f;
-        model.rightLeg.zRot = 0.0f;
+        resetVanillaPivots(model);
 
         if (session.state() == ExecutionState.GRAPPLING || session.state() == ExecutionState.EXECUTING) {
             float yaw = entity.getYRot();
@@ -55,16 +61,90 @@ public final class ExecutionAnimationHandler {
         float animTicks = session.stateTicks() + partialTick;
         float hitTick = Math.max(1, session.hitTick());
         if (session.state() == ExecutionState.EXECUTING && ClientExecutionCache.isHitstopActive()) {
-            animTicks = hitTick;
+            animTicks = ClientExecutionCache.getHitstopFreezeTick(hitTick);
         }
 
+        if (session.state() == ExecutionState.EXECUTING) {
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            if (clip != null) {
+                float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
+                float blend = Mth.clamp(animTicks / TRANSITION_BLEND_TICKS, 0.0f, 1.0f);
+                // Smoothly blend out of the grapple hold during the first 3 ticks of executing
+                if (blend < 0.999f) {
+                    if (isInitiator) {
+                        applyInitiatorGrapplePose(model, session, ageInTicks);
+                    } else {
+                        applyTargetGrapplePose(model, session, ageInTicks);
+                    }
+                    applyClipBonesBlended(model, clip, isInitiator, clipTick, easeOutCubic(blend));
+                } else {
+                    applyClipBonesBlended(model, clip, isInitiator, clipTick, 1.0f);
+                }
+                syncOuterLayers(model);
+                return;
+            }
+        }
+
+        // Procedural poses for DASHING, WHIFFED, GRAPPLING (or fallback if clip missing)
         if (isInitiator) {
-            applyInitiatorPose(model, session, animTicks, ageInTicks);
+            applyInitiatorProceduralPose(model, session, animTicks, ageInTicks);
         } else {
-            applyTargetPose(model, session, animTicks, ageInTicks);
+            applyTargetProceduralPose(model, session, animTicks, ageInTicks);
         }
 
         syncOuterLayers(model);
+    }
+
+    private static void applyClipBonesBlended(
+            HumanoidModel<?> model,
+            ExecutionClip clip,
+            boolean isInitiator,
+            float clipTick,
+            float blend
+    ) {
+        applyBone(model.head, isInitiator ? clip.sampleInitiatorBone("head", clipTick) : clip.sampleTargetBone("head", clipTick), blend);
+        applyBone(model.body, isInitiator ? clip.sampleInitiatorBone("body", clipTick) : clip.sampleTargetBone("body", clipTick), blend);
+        applyBone(model.rightArm, isInitiator ? clip.sampleInitiatorBone("rightArm", clipTick) : clip.sampleTargetBone("rightArm", clipTick), blend);
+        applyBone(model.leftArm, isInitiator ? clip.sampleInitiatorBone("leftArm", clipTick) : clip.sampleTargetBone("leftArm", clipTick), blend);
+        applyBone(model.rightLeg, isInitiator ? clip.sampleInitiatorBone("rightLeg", clipTick) : clip.sampleTargetBone("rightLeg", clipTick), blend);
+        applyBone(model.leftLeg, isInitiator ? clip.sampleInitiatorBone("leftLeg", clipTick) : clip.sampleTargetBone("leftLeg", clipTick), blend);
+    }
+
+    private static void applyBone(ModelPart part, PoseTransform tf, float blend) {
+        if (tf == null) {
+            return;
+        }
+        if (blend >= 0.999f) {
+            part.xRot = tf.rotX();
+            part.yRot = tf.rotY();
+            part.zRot = tf.rotZ();
+        } else {
+            part.xRot = Mth.lerp(blend, part.xRot, tf.rotX());
+            part.yRot = Mth.lerp(blend, part.yRot, tf.rotY());
+            part.zRot = Mth.lerp(blend, part.zRot, tf.rotZ());
+        }
+        if (Math.abs(tf.posX()) > 1e-4f || Math.abs(tf.posY()) > 1e-4f || Math.abs(tf.posZ()) > 1e-4f) {
+            part.x += tf.posX() * blend;
+            part.y += tf.posY() * blend;
+            part.z += tf.posZ() * blend;
+        }
+    }
+
+    /**
+     * Resets vanilla bone pivot coordinates before applying execution poses so third-party
+     * animation mods (e.g. Better Combat / playerAnimator idle poses) cannot leave offset drift.
+     */
+    private static void resetVanillaPivots(HumanoidModel<?> model) {
+        model.head.setPos(0.0f, 0.0f, 0.0f);
+        model.body.setPos(0.0f, 0.0f, 0.0f);
+        model.rightArm.setPos(-5.0f, 2.0f, 0.0f);
+        model.leftArm.setPos(5.0f, 2.0f, 0.0f);
+        model.rightLeg.setPos(-1.9f, 12.0f, 0.0f);
+        model.leftLeg.setPos(1.9f, 12.0f, 0.0f);
+        model.head.zRot = 0.0f;
+        model.body.zRot = 0.0f;
+        model.leftLeg.zRot = 0.0f;
+        model.rightLeg.zRot = 0.0f;
     }
 
     private static void syncOuterLayers(HumanoidModel<?> model) {
@@ -80,8 +160,6 @@ public final class ExecutionAnimationHandler {
 
     private static void resetSharedRotationsIfModified(HumanoidModel<?> model) {
         if (MODIFIED_MODELS.contains(model)) {
-            // Vanilla HumanoidModel#setupAnim does not reset zRot on head/body/legs,
-            // which would otherwise leak onto all other entities sharing this model instance.
             model.head.zRot = 0.0f;
             model.hat.zRot = 0.0f;
             model.body.zRot = 0.0f;
@@ -95,7 +173,7 @@ public final class ExecutionAnimationHandler {
         }
     }
 
-    private static void applyInitiatorPose(
+    private static void applyInitiatorProceduralPose(
             HumanoidModel<?> model,
             ClientExecutionCache.SessionSnapshot session,
             float animTicks,
@@ -125,191 +203,50 @@ public final class ExecutionAnimationHandler {
                 model.rightArm.xRot = swing;
                 model.leftArm.xRot = swing * 0.9f;
             }
-            case GRAPPLING -> {
-                float progress = Mth.clamp(session.progress(), 0.0f, 1.0f);
-                float balanceRatio = session.balanceRatio();
-                float struggle = Mth.sin(ageInTicks * 0.75f) * (0.08f - 0.03f * progress);
-                float twist = balanceRatio * 0.32f + struggle;
-
-                model.body.xRot = 0.10f + 0.16f * progress;
-                model.body.yRot = twist * 0.6f;
-                model.body.zRot = balanceRatio * 0.12f;
-                model.head.xRot = 0.10f + 0.08f * progress;
-                model.head.yRot = twist * 0.4f;
-
-                model.leftLeg.xRot = -0.22f - 0.18f * progress + balanceRatio * 0.12f;
-                model.leftLeg.zRot = -0.12f;
-                model.rightLeg.xRot = 0.24f + 0.16f * progress - balanceRatio * 0.12f;
-                model.rightLeg.zRot = 0.12f;
-
-                // Right arm locks across target's neck; left arm reinforces
-                model.rightArm.xRot = -1.45f - 0.10f * progress;
-                model.rightArm.yRot = 0.65f + twist * 0.4f;
-                model.rightArm.zRot = -0.35f;
-
-                model.leftArm.xRot = -1.25f - 0.10f * progress;
-                model.leftArm.yRot = -0.55f + twist * 0.4f;
-                model.leftArm.zRot = 0.25f;
-            }
-            case EXECUTING -> {
-                float hitTick = Math.max(1, session.hitTick());
-                float maxTicks = Math.max(hitTick + 1.0f, session.maxStateTicks());
-                if (session.weaponExecute()) {
-                    applyInitiatorWeaponExecute(model, animTicks, hitTick, maxTicks);
-                } else {
-                    applyInitiatorNeckSnap(model, animTicks, hitTick, maxTicks);
-                }
-            }
+            case GRAPPLING -> applyInitiatorGrapplePose(model, session, ageInTicks);
             default -> {
             }
         }
     }
 
-    private static void applyInitiatorWeaponExecute(HumanoidModel<?> model, float animTicks, float hitTick, float maxTicks) {
-        float windupEnd = hitTick * 0.65f;
-        if (animTicks < windupEnd) {
-            float t = Mth.clamp(animTicks / Math.max(1.0f, windupEnd), 0.0f, 1.0f);
-            float e = easeInOutQuad(t);
-            model.body.yRot = Mth.lerp(e, 0.0f, 0.52f);
-            model.body.xRot = Mth.lerp(e, 0.12f, -0.05f);
-            model.rightLeg.xRot = Mth.lerp(e, 0.20f, 0.38f);
-            model.leftLeg.xRot = Mth.lerp(e, -0.20f, -0.32f);
-            model.rightLeg.zRot = 0.15f;
-            model.leftLeg.zRot = -0.15f;
-            model.rightArm.xRot = Mth.lerp(e, -1.20f, -2.55f);
-            model.rightArm.yRot = Mth.lerp(e, 0.20f, -0.40f);
-            model.rightArm.zRot = Mth.lerp(e, 0.0f, 0.50f);
-            model.leftArm.xRot = -1.35f;
-            model.leftArm.yRot = -0.45f;
-            model.leftArm.zRot = 0.20f;
-        } else if (animTicks < hitTick) {
-            float t = Mth.clamp((animTicks - windupEnd) / Math.max(1.0f, hitTick - windupEnd), 0.0f, 1.0f);
-            float e = easeInQuart(t);
-            model.body.yRot = Mth.lerp(e, 0.52f, -0.62f);
-            model.body.xRot = Mth.lerp(e, -0.05f, 0.34f);
-            model.rightLeg.xRot = Mth.lerp(e, 0.38f, -0.32f);
-            model.leftLeg.xRot = Mth.lerp(e, -0.32f, 0.36f);
-            model.rightLeg.zRot = 0.15f;
-            model.leftLeg.zRot = -0.15f;
-            model.rightArm.xRot = Mth.lerp(e, -2.55f, -0.20f);
-            model.rightArm.yRot = Mth.lerp(e, -0.40f, 0.90f);
-            model.rightArm.zRot = Mth.lerp(e, 0.50f, -0.45f);
-            model.leftArm.xRot = -1.35f;
-            model.leftArm.yRot = -0.45f;
-            model.leftArm.zRot = 0.20f;
-        } else {
-            float postT = Mth.clamp((animTicks - hitTick) / Math.max(1.0f, maxTicks - hitTick), 0.0f, 1.0f);
-            float recover = postT <= 0.25f ? 0.0f : easeOutCubic((postT - 0.25f) / 0.75f);
-            model.body.yRot = Mth.lerp(recover, -0.62f, 0.0f);
-            model.body.xRot = Mth.lerp(recover, 0.34f, 0.0f);
-            model.rightLeg.xRot = Mth.lerp(recover, -0.32f, 0.08f);
-            model.leftLeg.xRot = Mth.lerp(recover, 0.36f, -0.08f);
-            model.rightLeg.zRot = Mth.lerp(recover, 0.15f, 0.03f);
-            model.leftLeg.zRot = Mth.lerp(recover, -0.15f, -0.03f);
-            model.rightArm.xRot = Mth.lerp(recover, -0.20f, -0.55f);
-            model.rightArm.yRot = Mth.lerp(recover, 0.90f, 0.08f);
-            model.rightArm.zRot = Mth.lerp(recover, -0.45f, 0.0f);
-            model.leftArm.xRot = Mth.lerp(recover, -1.35f, -0.45f);
-            model.leftArm.yRot = Mth.lerp(recover, -0.45f, 0.0f);
-            model.leftArm.zRot = Mth.lerp(recover, 0.20f, 0.0f);
-        }
+    private static void applyInitiatorGrapplePose(
+            HumanoidModel<?> model,
+            ClientExecutionCache.SessionSnapshot session,
+            float ageInTicks
+    ) {
+        float progress = Mth.clamp(session.progress(), 0.0f, 1.0f);
+        float balanceRatio = session.balanceRatio();
+        float struggle = Mth.sin(ageInTicks * 0.75f) * (0.08f - 0.03f * progress);
+        float twist = balanceRatio * 0.32f + struggle;
+
+        model.body.xRot = 0.10f + 0.16f * progress;
+        model.body.yRot = twist * 0.6f;
+        model.body.zRot = balanceRatio * 0.12f;
+        model.head.xRot = 0.10f + 0.08f * progress;
+        model.head.yRot = twist * 0.4f;
+
+        model.leftLeg.xRot = -0.22f - 0.18f * progress + balanceRatio * 0.12f;
+        model.leftLeg.zRot = -0.12f;
+        model.rightLeg.xRot = 0.24f + 0.16f * progress - balanceRatio * 0.12f;
+        model.rightLeg.zRot = 0.12f;
+
+        model.rightArm.xRot = -1.45f - 0.10f * progress;
+        model.rightArm.yRot = 0.65f + twist * 0.4f;
+        model.rightArm.zRot = -0.35f;
+
+        model.leftArm.xRot = -1.25f - 0.10f * progress;
+        model.leftArm.yRot = -0.55f + twist * 0.4f;
+        model.leftArm.zRot = 0.25f;
     }
 
-    private static void applyInitiatorNeckSnap(HumanoidModel<?> model, float animTicks, float hitTick, float maxTicks) {
-        float grabEnd = hitTick * 0.75f;
-        if (animTicks < grabEnd) {
-            float t = Mth.clamp(animTicks / Math.max(1.0f, grabEnd), 0.0f, 1.0f);
-            float e = easeInCubic(t);
-            model.body.xRot = Mth.lerp(e, 0.14f, 0.24f);
-            model.body.yRot = Mth.lerp(e, 0.0f, -0.24f);
-            model.rightLeg.xRot = Mth.lerp(e, 0.20f, 0.35f);
-            model.leftLeg.xRot = Mth.lerp(e, -0.20f, -0.38f);
-            model.rightLeg.zRot = 0.14f;
-            model.leftLeg.zRot = -0.14f;
-            model.rightArm.xRot = Mth.lerp(e, -1.55f, -1.80f);
-            model.rightArm.yRot = 0.35f;
-            model.rightArm.zRot = -0.20f;
-            model.leftArm.xRot = Mth.lerp(e, -1.55f, -1.80f);
-            model.leftArm.yRot = -0.35f;
-            model.leftArm.zRot = 0.20f;
-        } else if (animTicks < hitTick) {
-            float t = Mth.clamp((animTicks - grabEnd) / Math.max(1.0f, hitTick - grabEnd), 0.0f, 1.0f);
-            float e = easeInQuart(t);
-            model.body.xRot = Mth.lerp(e, 0.24f, 0.06f);
-            model.body.yRot = Mth.lerp(e, -0.32f, 0.85f);
-            model.body.zRot = Mth.lerp(e, -0.06f, 0.22f);
-            model.head.yRot = Mth.lerp(e, 0.0f, 0.35f);
-            model.rightLeg.xRot = 0.42f;
-            model.leftLeg.xRot = -0.45f;
-            model.rightLeg.zRot = 0.20f;
-            model.leftLeg.zRot = -0.20f;
-            model.rightArm.xRot = Mth.lerp(e, -1.80f, -1.45f);
-            model.rightArm.yRot = Mth.lerp(e, 0.42f, -0.85f);
-            model.rightArm.zRot = Mth.lerp(e, -0.25f, -0.95f);
-            model.leftArm.xRot = Mth.lerp(e, -1.80f, -2.05f);
-            model.leftArm.yRot = Mth.lerp(e, -0.42f, 0.80f);
-            model.leftArm.zRot = Mth.lerp(e, 0.25f, 0.95f);
-        } else {
-            float postT = Mth.clamp((animTicks - hitTick) / Math.max(1.0f, maxTicks - hitTick), 0.0f, 1.0f);
-            float recover = postT <= 0.22f ? 0.0f : easeOutCubic((postT - 0.22f) / 0.78f);
-            model.body.xRot = Mth.lerp(recover, 0.06f, 0.16f);
-            model.body.yRot = Mth.lerp(recover, 0.85f, 0.12f);
-            model.body.zRot = Mth.lerp(recover, 0.22f, 0.0f);
-            model.head.yRot = Mth.lerp(recover, 0.35f, 0.0f);
-            model.rightLeg.xRot = Mth.lerp(recover, 0.42f, 0.18f);
-            model.leftLeg.xRot = Mth.lerp(recover, -0.45f, -0.18f);
-            model.rightLeg.zRot = Mth.lerp(recover, 0.20f, 0.08f);
-            model.leftLeg.zRot = Mth.lerp(recover, -0.20f, -0.08f);
-            model.rightArm.xRot = Mth.lerp(recover, -1.45f, -0.65f);
-            model.rightArm.yRot = Mth.lerp(recover, -0.85f, 0.08f);
-            model.rightArm.zRot = Mth.lerp(recover, -0.95f, 0.08f);
-            model.leftArm.xRot = Mth.lerp(recover, -2.05f, -0.65f);
-            model.leftArm.yRot = Mth.lerp(recover, 0.80f, -0.08f);
-            model.leftArm.zRot = Mth.lerp(recover, 0.95f, -0.08f);
-        }
-    }
-
-    private static void applyTargetPose(
+    private static void applyTargetProceduralPose(
             HumanoidModel<?> model,
             ClientExecutionCache.SessionSnapshot session,
             float animTicks,
             float ageInTicks
     ) {
-        switch (session.state()) {
-            case GRAPPLING -> applyTargetGrapplePose(model, session, ageInTicks);
-            case EXECUTING -> {
-                float hitTick = Math.max(1, session.hitTick());
-                if (animTicks < hitTick) {
-                    model.head.xRot = -0.38f;
-                    model.body.xRot = 0.15f;
-                    model.rightArm.xRot = -1.25f;
-                    model.leftArm.xRot = -1.25f;
-                    model.rightLeg.xRot = 0.50f;
-                    model.leftLeg.xRot = -0.45f;
-                    model.rightLeg.zRot = 0.16f;
-                    model.leftLeg.zRot = -0.16f;
-                } else {
-                    float t = easeOutCubic(Mth.clamp((animTicks - hitTick) / 5.0f, 0.0f, 1.0f));
-                    if (session.weaponExecute()) {
-                        model.head.xRot = Mth.lerp(t, -0.38f, -0.95f);
-                        model.body.xRot = Mth.lerp(t, 0.15f, -0.42f);
-                        model.rightArm.xRot = Mth.lerp(t, -1.25f, 0.30f);
-                        model.leftArm.xRot = Mth.lerp(t, -1.25f, 0.30f);
-                        model.rightLeg.xRot = Mth.lerp(t, 0.50f, 0.70f);
-                        model.leftLeg.xRot = Mth.lerp(t, -0.45f, 0.65f);
-                    } else {
-                        model.head.yRot = Mth.lerp(t, 0.0f, 1.40f);
-                        model.head.zRot = Mth.lerp(t, 0.0f, 0.72f);
-                        model.body.yRot = Mth.lerp(t, 0.0f, 0.35f);
-                        model.rightArm.xRot = Mth.lerp(t, -1.25f, 0.30f);
-                        model.leftArm.xRot = Mth.lerp(t, -1.25f, 0.30f);
-                        model.rightLeg.xRot = Mth.lerp(t, 0.50f, 0.65f);
-                        model.leftLeg.xRot = Mth.lerp(t, -0.45f, 0.55f);
-                    }
-                }
-            }
-            default -> {
-            }
+        if (session.state() == ExecutionState.GRAPPLING) {
+            applyTargetGrapplePose(model, session, ageInTicks);
         }
     }
 
@@ -322,7 +259,6 @@ public final class ExecutionAnimationHandler {
         float dir = session.enemyDir() != 0 ? session.enemyDir() : 1.0f;
 
         if (progress < 0.33f) {
-            // Stage 1: Initial Lock & Resist — braced stance, high-energy struggle, arms clawing forearm
             float s = progress / 0.33f;
             float struggle = Mth.sin(ageInTicks * 1.05f) * 0.24f + dir * 0.25f;
             float armJitter = Mth.sin(ageInTicks * 0.95f) * 0.18f;
@@ -348,7 +284,6 @@ public final class ExecutionAnimationHandler {
             model.leftArm.yRot = 0.45f;
             model.leftArm.zRot = -0.25f;
         } else if (progress < 0.66f) {
-            // Stage 2: Weakening & Gasping — head tilts back, slower heavier sway, arms dropping
             float s = (progress - 0.33f) / 0.33f;
             float struggle = Mth.sin(ageInTicks * 0.65f) * 0.18f + dir * 0.22f;
             float armJitter = Mth.sin(ageInTicks * 0.60f) * 0.12f;
@@ -374,7 +309,6 @@ public final class ExecutionAnimationHandler {
             model.leftArm.yRot = 0.35f;
             model.leftArm.zRot = -0.22f;
         } else {
-            // Stage 3: Knees Buckling & Desperate Clawing — legs buckle, torso slumps, asymmetric weak flail
             float s = (progress - 0.66f) / 0.34f;
             float weakFlail = Mth.sin(ageInTicks * 0.48f) * 0.16f;
 
@@ -401,21 +335,9 @@ public final class ExecutionAnimationHandler {
         }
     }
 
-    private static float easeInCubic(float t) {
-        return t * t * t;
-    }
-
-    private static float easeInQuart(float t) {
-        return t * t * t * t;
-    }
-
     private static float easeOutCubic(float t) {
         float inv = 1.0f - t;
         return 1.0f - inv * inv * inv;
-    }
-
-    private static float easeInOutQuad(float t) {
-        return t < 0.5f ? 2.0f * t * t : 1.0f - ((-2.0f * t + 2.0f) * (-2.0f * t + 2.0f)) * 0.5f;
     }
 
     /**
@@ -443,7 +365,7 @@ public final class ExecutionAnimationHandler {
         float animTicks = session.stateTicks() + partialTick;
         float hitTick = Math.max(1, session.hitTick());
         if (session.state() == ExecutionState.EXECUTING && ClientExecutionCache.isHitstopActive()) {
-            animTicks = hitTick;
+            animTicks = ClientExecutionCache.getHitstopFreezeTick(hitTick);
         }
 
         if (session.state() == ExecutionState.GRAPPLING) {
@@ -455,6 +377,17 @@ public final class ExecutionAnimationHandler {
             head.yRot = struggle * 0.75f;
             head.zRot = struggle * 0.25f;
         } else if (session.state() == ExecutionState.EXECUTING) {
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            if (clip != null) {
+                float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
+                PoseTransform tf = clip.sampleTargetBone("head", clipTick);
+                if (tf != null) {
+                    head.xRot = tf.rotX();
+                    head.yRot = tf.rotY();
+                    head.zRot = tf.rotZ();
+                    return;
+                }
+            }
             if (animTicks < hitTick) {
                 head.xRot = -0.45f;
             } else {
