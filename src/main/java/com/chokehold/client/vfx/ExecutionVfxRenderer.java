@@ -223,6 +223,21 @@ public final class ExecutionVfxRenderer {
         }
     }
 
+    public static void spawnSlashArc(Vec3 pos, float yawDeg, float rollDeg, float pitchDeg, int colorHex, float intensity) {
+        if (!ExecutionClientConfig.ENABLE_WORLD_SLASH_VFX.get()) {
+            return;
+        }
+        float radius = 0.85f + 0.35f * Math.max(0.2f, intensity);
+        SLASH_ARCS.add(new SlashArc(pos, yawDeg, rollDeg, pitchDeg, radius, colorHex & 0xFFFFFF, 6));
+    }
+
+    public static void spawnShockRing(Vec3 pos, int colorHex, float intensity) {
+        if (!ExecutionClientConfig.ENABLE_WORLD_SLASH_VFX.get()) {
+            return;
+        }
+        SHOCK_RINGS.add(new ShockRing(pos, 0.22f, 1.25f * Math.max(0.2f, intensity), colorHex & 0xFFFFFF, 6));
+    }
+
     public static void spawnBloodBurst(ClientLevel level, Vec3 pos, float yawDeg, float intensity) {
         if (!ExecutionClientConfig.ENABLE_BLOOD_PARTICLES.get()) {
             return;
