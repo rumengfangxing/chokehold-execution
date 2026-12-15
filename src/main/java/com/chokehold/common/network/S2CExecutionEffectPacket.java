@@ -17,6 +17,10 @@ public class S2CExecutionEffectPacket {
         IMPACT_FINISHER,
         FINISHER_NECK,
         FINISHER_WEAPON,
+        HEAVY_WOUND,
+        KATANA_PARRY_START,
+        KATANA_PARRY_SUCCESS,
+        KATANA_PARRY_FAIL,
         TOTEM_SAVED
     }
 

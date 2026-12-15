@@ -1,0 +1,117 @@
+{
+  "id": "katana_iai_flash",
+  "style": "KATANA",
+  "durationTicks": 30,
+  "hitTick": 18,
+  "initiatorBones": {
+    "head": [
+      { "tick": 0,  "rot": [-12, 16, 0],   "easing": "LINEAR" },
+      { "tick": 11, "rot": [-16, 22, -4],  "easing": "EASE_IN_OUT_QUAD" },
+      { "tick": 16, "rot": [10, -28, 6],   "easing": "EASE_IN_QUART" },
+      { "tick": 21, "rot": [8, -24, 4],    "easing": "LINEAR" },
+      { "tick": 26, "rot": [6, 8, 0],      "easing": "EASE_OUT_QUAD" },
+      { "tick": 30, "rot": [2, 0, 0],      "easing": "EASE_OUT_CUBIC" }
+    ],
+    "body": [
+      { "tick": 0,  "rot": [24, -22, -4],  "easing": "LINEAR" },
+      { "tick": 11, "rot": [30, -34, -6],  "easing": "EASE_IN_OUT_QUAD" },
+      { "tick": 16, "rot": [18, 48, 8],    "easing": "EASE_IN_QUART" },
+      { "tick": 21, "rot": [14, 42, 6],    "easing": "LINEAR" },
+      { "tick": 26, "rot": [6, -12, -2],   "easing": "EASE_OUT_QUAD" },
+      { "tick": 30, "rot": [2, 0, 0],      "easing": "EASE_OUT_CUBIC" }
+    ],
+    "rightArm": [
+      { "tick": 0,  "rot": [-46, 38, -16], "easing": "LINEAR" },
+      { "tick": 11, "rot": [-52, 48, -24], "easing": "EASE_IN_OUT_QUAD" },
+      { "tick": 16, "rot": [-86, -68, 42], "easing": "EASE_IN_QUART" },
+      { "tick": 21, "rot": [-82, -62, 36], "easing": "LINEAR" },
+      { "tick": 25, "rot": [-44, -22, 18], "easing": "EASE_OUT_BACK" },
+      { "tick": 30, "rot": [-38, 28, -12], "easing": "EASE_OUT_CUBIC" }
+    ],
+    "leftArm": [
+      { "tick": 0,  "rot": [-34, 22, 14],  "easing": "LINEAR" },
+      { "tick": 11, "rot": [-40, 26, 18],  "easing": "EASE_IN_OUT_QUAD" },
+      { "tick": 16, "rot": [-28, -28, 22], "easing": "EASE_IN_QUART" },
+      { "tick": 24, "rot": [-36, 18, 12],  "easing": "EASE_OUT_QUAD" },
+      { "tick": 30, "rot": [-28, 16, 10],  "easing": "EASE_OUT_CUBIC" }
+    ],
+    "rightLeg": [
+      { "tick": 0,  "rot": [28, 0, 10],    "easing": "LINEAR" },
+      { "tick": 11, "rot": [36, 0, 12],    "easing": "EASE_IN_OUT_QUAD" },
+      { "tick": 16, "rot": [-34, 0, 14],   "easing": "EASE_IN_QUART" },
+      { "tick": 30, "rot": [6, 0, 3],      "easing": "EASE_OUT_CUBIC" }
+    ],
+    "leftLeg": [
+      { "tick": 0,  "rot": [-28, 0, -10],  "easing": "LINEAR" },
+      { "tick": 11, "rot": [-36, 0, -12],  "easing": "EASE_IN_OUT_QUAD" },
+      { "tick": 16, "rot": [36, 0, -14],   "easing": "EASE_IN_QUART" },
+      { "tick": 30, "rot": [-6, 0, -3],    "easing": "EASE_OUT_CUBIC" }
+    ]
+  },
+  "initiatorRoot": [
+    { "tick": 0,  "pos": [-0.04, -0.14, -0.18], "rot": [6, -12, 0],  "easing": "LINEAR" },
+    { "tick": 11, "pos": [-0.06, -0.20, -0.24], "rot": [8, -18, -2], "easing": "EASE_IN_OUT_QUAD" },
+    { "tick": 16, "pos": [0.22, -0.10, 0.42],   "rot": [4, 24, 4],   "easing": "EASE_IN_QUART" },
+    { "tick": 22, "pos": [0.24, -0.06, 0.44],   "rot": [2, 18, 2],   "easing": "LINEAR" },
+    { "tick": 30, "pos": [0.10, 0.0, 0.20],     "rot": [0, 0, 0],    "easing": "EASE_OUT_CUBIC" }
+  ],
+  "targetBones": {
+    "head": [
+      { "tick": 0,  "rot": [-6, 0, 0],     "easing": "LINEAR" },
+      { "tick": 16, "rot": [-10, 6, 4],    "easing": "EASE_IN_QUAD" },
+      { "tick": 18, "rot": [-48, 36, 20],  "easing": "EASE_OUT_EXPO" },
+      { "tick": 30, "rot": [-28, 44, 26],  "easing": "EASE_OUT_CUBIC" }
+    ],
+    "body": [
+      { "tick": 0,  "rot": [4, 0, 0],      "easing": "LINEAR" },
+      { "tick": 16, "rot": [2, 4, 2],      "easing": "EASE_IN_QUAD" },
+      { "tick": 18, "rot": [-20, 22, 14],  "easing": "EASE_OUT_EXPO" },
+      { "tick": 30, "rot": [34, 28, 18],   "easing": "EASE_OUT_CUBIC" }
+    ],
+    "rightArm": [
+      { "tick": 0,  "rot": [-24, 0, 6],    "easing": "LINEAR" },
+      { "tick": 18, "rot": [18, 12, 28],   "easing": "EASE_OUT_EXPO" },
+      { "tick": 30, "rot": [32, 8, 30],    "easing": "EASE_OUT_CUBIC" }
+    ],
+    "leftArm": [
+      { "tick": 0,  "rot": [-24, 0, -6],   "easing": "LINEAR" },
+      { "tick": 18, "rot": [18, -12, -28], "easing": "EASE_OUT_EXPO" },
+      { "tick": 30, "rot": [32, -8, -30],  "easing": "EASE_OUT_CUBIC" }
+    ],
+    "rightLeg": [
+      { "tick": 0,  "rot": [12, 0, 6],     "easing": "LINEAR" },
+      { "tick": 18, "rot": [44, 0, 14],    "easing": "EASE_OUT_EXPO" },
+      { "tick": 30, "rot": [56, 0, 16],    "easing": "EASE_OUT_CUBIC" }
+    ],
+    "leftLeg": [
+      { "tick": 0,  "rot": [-12, 0, -6],   "easing": "LINEAR" },
+      { "tick": 18, "rot": [34, 0, -14],   "easing": "EASE_OUT_EXPO" },
+      { "tick": 30, "rot": [44, 0, -16],   "easing": "EASE_OUT_CUBIC" }
+    ]
+  },
+  "targetRoot": [
+    { "tick": 0,  "pos": [0, 0, 0],          "rot": [0, 0, 0],     "easing": "LINEAR" },
+    { "tick": 16, "pos": [0, -0.02, 0],      "rot": [-4, 4, 2],    "easing": "EASE_IN_QUAD" },
+    { "tick": 18, "pos": [-0.08, -0.20, 0.10],"rot": [-14, 22, 12],"easing": "EASE_OUT_EXPO" },
+    { "tick": 30, "pos": [-0.14, -0.36, 0.24],"rot": [28, 28, 16], "easing": "EASE_OUT_CUBIC" }
+  ],
+  "nonHumanoidTarget": [
+    { "tick": 0,  "pos": [0, 0, 0],         "rot": [0, 0, 0],     "easing": "LINEAR" },
+    { "tick": 18, "pos": [0, -0.22, 0.10],  "rot": [-20, 22, 12], "easing": "EASE_OUT_EXPO" },
+    { "tick": 30, "pos": [0, -0.34, 0.22],  "rot": [22, 26, 16],  "easing": "EASE_OUT_CUBIC" }
+  ],
+  "camera": [
+    { "tick": 0,  "yaw": 0,   "pitch": 2,  "dist": -0.10, "fov": -5,  "roll": 0,    "easing": "LINEAR" },
+    { "tick": 11, "yaw": -16, "pitch": 4,  "dist": -0.26, "fov": -10, "roll": -2.5, "easing": "EASE_IN_OUT_QUAD" },
+    { "tick": 16, "yaw": 20,  "pitch": -2, "dist": 0.22,  "fov": -16, "roll": 6.5,  "easing": "EASE_OUT_EXPO" },
+    { "tick": 23, "yaw": 12,  "pitch": 0,  "dist": 0.08,  "fov": -8,  "roll": 2.0,  "easing": "EASE_OUT_QUAD" },
+    { "tick": 30, "yaw": 0,   "pitch": 0,  "dist": 0.04,  "fov": -2,  "roll": 0,    "easing": "EASE_OUT_CUBIC" }
+  ],
+  "events": [
+    { "tick": 16, "type": "SLASH_ARC",      "intensity": 1.2,  "angle": 4, "pitch": 2, "color": "#E8F2FF" },
+    { "tick": 16, "type": "GROUND_DUST",    "intensity": 0.75 },
+    { "tick": 18, "type": "BLOOD_BURST",    "intensity": 1.15 },
+    { "tick": 18, "type": "CAMERA_IMPULSE", "intensity": 1.0 },
+    { "tick": 25, "type": "BLOOD_FLICK",    "intensity": 0.85 }
+  ]
+}

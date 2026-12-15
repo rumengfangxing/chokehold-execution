@@ -1,12 +1,16 @@
 package com.chokehold.common.event;
 
 import com.chokehold.ChokeholdMod;
+import com.chokehold.common.combat.ExecutionLethalHandler;
+import com.chokehold.common.compat.BetterCombatCompat;
 import com.chokehold.common.math.ExecutionFormula;
 import com.chokehold.common.network.C2SGrappleInputPacket;
+import com.chokehold.common.network.C2SKatanaParryPacket;
 import com.chokehold.common.network.C2STryExecutePacket;
 import com.chokehold.common.state.ExecutionManager;
 import com.chokehold.common.state.ExecutionSession;
 import com.chokehold.common.state.ExecutionState;
+import com.chokehold.common.state.ExecutionStyle;
 import com.chokehold.config.ExecutionConfig;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -47,8 +51,8 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 
 /**
- * Handles server-side packet wiring, trigger validation, tick updates,
- * third-party hit interference, interaction blocking, and safety cleanup.
+ * Handles server-side packet wiring, trigger validation, Katana Mikiri-Issen attack interception,
+ * damage reduction during dash/finisher, third-party hit interference, and safety cleanup.
  */
 public final class ExecutionServerEvents {
 
@@ -79,6 +83,9 @@ public final class ExecutionServerEvents {
                                 pkt.isReleasePressed()
                         )
                 );
+                C2SKatanaParryPacket.setHandler(player ->
+                        ExecutionManager.getInstance().startKatanaParry(player)
+                );
             });
         }
     }
@@ -100,7 +107,9 @@ public final class ExecutionServerEvents {
                 return;
             }
             ExecutionSession session = ExecutionManager.getInstance().getSessionByTarget(entity.getUUID());
-            if (session != null && (session.getState() == ExecutionState.GRAPPLING || session.getState() == ExecutionState.EXECUTING)) {
+            if (session != null && !session.isInPlaceCharge()
+                    && (session.getState() == ExecutionState.GRAPPLING
+                    || (session.getState() == ExecutionState.EXECUTING && !(session.isWoundOnly() && session.isLethalSettled())))) {
                 if (entity instanceof Mob mob) {
                     mob.getNavigation().stop();
                 }
@@ -115,7 +124,20 @@ public final class ExecutionServerEvents {
             if (victim.level().isClientSide) {
                 return;
             }
-            if (ExecutionManager.getInstance().isInitiatorInvulnerable(victim.getUUID())) {
+            ExecutionManager manager = ExecutionManager.getInstance();
+
+            // 1. Katana Mikiri-Issen parry window: cancel incoming hit & immediately launch flash strike!
+            if (victim instanceof ServerPlayer sp && manager.isInKatanaParryWindow(sp.getUUID())) {
+                Entity attackerEntity = event.getSource().getEntity();
+                if (attackerEntity instanceof LivingEntity attacker && attacker != sp
+                        && manager.tryTriggerKatanaCounter(sp, attacker)) {
+                    event.setCanceled(true);
+                    return;
+                }
+            }
+
+            // 2. Optional full invulnerability during EXECUTING (disabled by default in favor of damage reduction)
+            if (manager.isInitiatorInvulnerable(victim.getUUID())) {
                 event.setCanceled(true);
             }
         }
@@ -123,11 +145,21 @@ public final class ExecutionServerEvents {
         @SubscribeEvent
         public static void onLivingDamage(LivingDamageEvent event) {
             LivingEntity victim = event.getEntity();
-            if (victim.level().isClientSide) {
+            if (victim.level().isClientSide || event.getAmount() <= 0.0F) {
                 return;
             }
             ExecutionSession session = ExecutionManager.getInstance().getSessionByInitiator(victim.getUUID());
-            if (session != null && session.getState() == ExecutionState.GRAPPLING && event.getAmount() > 0.0F) {
+            if (session == null) {
+                return;
+            }
+
+            if (session.getState() == ExecutionState.DASHING) {
+                double dr = ExecutionConfig.DASHING_DAMAGE_REDUCTION.get();
+                event.setAmount((float) Math.max(0.0, event.getAmount() * (1.0 - dr)));
+            } else if (session.getState() == ExecutionState.EXECUTING && !ExecutionConfig.EXECUTING_INVULNERABLE.get()) {
+                double dr = ExecutionConfig.EXECUTING_DAMAGE_REDUCTION.get();
+                event.setAmount((float) Math.max(0.0, event.getAmount() * (1.0 - dr)));
+            } else if (session.getState() == ExecutionState.GRAPPLING) {
                 ExecutionManager.getInstance().handleExternalHit(victim, event.getAmount());
             }
         }
@@ -138,13 +170,16 @@ public final class ExecutionServerEvents {
             if (entity.level().isClientSide) {
                 return;
             }
-            if (ExecutionManager.getInstance().isInitiatorInvulnerable(entity.getUUID())) {
+            ExecutionSession initSession = ExecutionManager.getInstance().getSessionByInitiator(entity.getUUID());
+            if (initSession != null && (initSession.getState() == ExecutionState.DASHING
+                    || (initSession.getState() == ExecutionState.EXECUTING && !(initSession.isWoundOnly() && initSession.isLethalSettled())))) {
                 event.setCanceled(true);
                 return;
             }
             ExecutionSession targetSession = ExecutionManager.getInstance().getSessionByTarget(entity.getUUID());
-            if (targetSession != null && (targetSession.getState() == ExecutionState.GRAPPLING
-                    || targetSession.getState() == ExecutionState.EXECUTING)) {
+            if (targetSession != null && !targetSession.isInPlaceCharge()
+                    && (targetSession.getState() == ExecutionState.GRAPPLING
+                    || (targetSession.getState() == ExecutionState.EXECUTING && !(targetSession.isWoundOnly() && targetSession.isLethalSettled())))) {
                 event.setCanceled(true);
             }
         }
@@ -202,7 +237,8 @@ public final class ExecutionServerEvents {
 
     private static boolean isControlLocked(Player player) {
         ExecutionSession session = ExecutionManager.getInstance().getSessionForEntity(player.getUUID());
-        return session != null && session.getState() != ExecutionState.IDLE;
+        return session != null && session.getState() != ExecutionState.IDLE
+                && !(session.isInPlaceCharge() && session.getTargetUuid().equals(player.getUUID()));
     }
 
     private static void abortPlayerSession(Player player) {
@@ -216,7 +252,6 @@ public final class ExecutionServerEvents {
     private static void handleTryExecute(C2STryExecutePacket pkt, ServerPlayer player) {
         ExecutionManager manager = ExecutionManager.getInstance();
 
-        // Section 2.1: Initiator preconditions
         if (manager.isParticipating(player.getUUID()) || manager.isOnCooldown(player.getUUID())) {
             return;
         }
@@ -228,6 +263,10 @@ public final class ExecutionServerEvents {
             return;
         }
 
+        ExecutionStyle style = BetterCombatCompat.resolveStyle(player);
+        double moveSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        double maxRange = ExecutionFormula.maxHorizontalRange(moveSpeed, style);
+
         for (int targetEntityId : pkt.getTargetEntityIds()) {
             Entity targetEntity = player.level().getEntity(targetEntityId);
             if (!(targetEntity instanceof LivingEntity target) || target == player) {
@@ -237,15 +276,12 @@ public final class ExecutionServerEvents {
                 continue;
             }
 
-            // Section 2.2: Spatial & line-of-sight checks
             double dY = Math.abs(target.getY() - player.getY());
             if (dY >= ExecutionConfig.MAX_VERTICAL_DIFF.get()) {
                 continue;
             }
 
             double horizDist = Math.hypot(target.getX() - player.getX(), target.getZ() - player.getZ());
-            double moveSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
-            double maxRange = ExecutionFormula.maxHorizontalRange(moveSpeed);
             if (horizDist > maxRange) {
                 continue;
             }
@@ -261,8 +297,7 @@ public final class ExecutionServerEvents {
                 continue;
             }
 
-            // Section 2.3: Target filtering
-            if (target.getType().is(EXECUTION_BLACKLIST_TAG)) {
+            if (target.getType().is(EXECUTION_BLACKLIST_TAG) || ExecutionLethalHandler.isBossEntity(target)) {
                 continue;
             }
             if (!target.getType().is(EXECUTION_WHITELIST_TAG) && !isDefaultHumanoidTarget(target)) {
@@ -296,15 +331,29 @@ public final class ExecutionServerEvents {
                         && (mob.tickCount - mob.getLastHurtByMobTimestamp()) < ExecutionConfig.AGGRO_MEMORY_TICKS.get()) {
                     continue;
                 }
+                if (ExecutionConfig.REQUIRE_SNEAK_OR_BACKSTAB_FOR_PVE.get() && !player.isCrouching()) {
+                    Vec3 look = mob.getLookAngle();
+                    Vec3 toInitiator = player.position().subtract(mob.position());
+                    if (!ExecutionFormula.isWithinRearBlindSpot(
+                            look.x, look.z,
+                            toInitiator.x, toInitiator.z,
+                            ExecutionConfig.PVE_BACKSTAB_ANGLE_DEGREES.get()
+                    )) {
+                        continue;
+                    }
+                }
             }
 
-            // Consume food/saturation on dash start
             if (consumesFood) {
                 consumeFoodOrSaturation(player, ExecutionConfig.FOOD_COST.get());
             }
 
-            int dashTicks = ExecutionFormula.computeDashDurationTicks(horizDist);
-            manager.startDash(player, target, dashTicks);
+            if (style.usesInPlaceCharge()) {
+                manager.startKatanaCharge(player, target);
+            } else {
+                int dashTicks = ExecutionFormula.computeDashDurationTicks(horizDist);
+                manager.startDash(player, target, dashTicks);
+            }
             return;
         }
     }

@@ -1,5 +1,6 @@
 package com.chokehold.common.math;
 
+import com.chokehold.common.state.ExecutionStyle;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -116,6 +117,31 @@ class ExecutionFormulaTest {
         double highAtkRatio = ExecutionFormula.computeAttackRatio(7.0, 14.0);
         assertTrue(highAtkRatio > 3.5 && highAtkRatio > lowAtkRatio * 3.0,
                 "High-attack mob should have much higher struggle ratio: " + highAtkRatio);
+    }
+
+    @Test
+    void lethalCapStaysInTrashClearBandAndScalesByStyle() {
+        double unarmedCap = ExecutionFormula.computeLethalCap(1.0, ExecutionStyle.UNARMED, 14.0, 2.6);
+        double swordCap = ExecutionFormula.computeLethalCap(7.0, ExecutionStyle.SWORD, 14.0, 2.6);
+        double heavyCap = ExecutionFormula.computeLethalCap(9.0, ExecutionStyle.HEAVY, 14.0, 2.6);
+        double katanaCap = ExecutionFormula.computeLethalCap(7.0, ExecutionStyle.KATANA, 14.0, 2.6);
+
+        assertTrue(unarmedCap >= 12.0 && unarmedCap <= 20.0, "Unarmed cap: " + unarmedCap);
+        assertTrue(swordCap >= 28.0 && swordCap <= 38.0, "Sword cap: " + swordCap);
+        assertTrue(heavyCap > swordCap && heavyCap <= 50.0, "Heavy cap: " + heavyCap);
+        assertTrue(katanaCap > swordCap && katanaCap <= 45.0, "Katana cap: " + katanaCap);
+    }
+
+    @Test
+    void heavyWoundUsesDirectDamageAndArmorPenWithoutHpPercent() {
+        float katanaUnarmored = ExecutionFormula.computeWoundDamage(8.0, ExecutionStyle.KATANA, 0.0, 0.0, 2.2, 0.45);
+        float katanaArmored = ExecutionFormula.computeWoundDamage(8.0, ExecutionStyle.KATANA, 20.0, 8.0, 2.2, 0.45);
+        float heavyArmored = ExecutionFormula.computeWoundDamage(8.0, ExecutionStyle.HEAVY, 20.0, 8.0, 2.2, 0.45);
+        float unarmedArmored = ExecutionFormula.computeWoundDamage(8.0, ExecutionStyle.UNARMED, 20.0, 8.0, 2.2, 0.45);
+
+        assertTrue(katanaUnarmored > katanaArmored, "Armor should still mitigate part of wound damage");
+        assertTrue(katanaArmored > unarmedArmored, "Katana should out-damage unarmed on armored targets");
+        assertTrue(heavyArmored > unarmedArmored, "Heavy weapons should pierce armor better than unarmed");
     }
 
     @Test

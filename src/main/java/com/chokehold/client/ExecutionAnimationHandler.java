@@ -4,6 +4,7 @@ import com.chokehold.client.anim.ExecutionAnimationRegistry;
 import com.chokehold.client.anim.ExecutionClip;
 import com.chokehold.client.anim.PoseTransform;
 import com.chokehold.common.state.ExecutionState;
+import com.chokehold.common.state.ExecutionStyle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.HumanoidModel;
@@ -19,7 +20,8 @@ import java.util.WeakHashMap;
 
 /**
  * Drives execution poses via the custom JSON keyframe pipeline (ExecutionClip)
- * with smooth cross-fade blending and Better Combat / playerAnimator pivot hygiene.
+ * with weapon-specific grapple holds, Katana in-place iai crouch, smooth cross-fade blending,
+ * and Better Combat / playerAnimator pivot hygiene.
  */
 public final class ExecutionAnimationHandler {
     private static final float TRANSITION_BLEND_TICKS = 3.0f;
@@ -46,6 +48,12 @@ public final class ExecutionAnimationHandler {
             return;
         }
 
+        // During Katana in-place iai charge, the target is free and unaware — do not alter target pose
+        if (isTarget && session.inPlaceCharge() && session.state() == ExecutionState.GRAPPLING) {
+            resetSharedRotationsIfModified(model);
+            return;
+        }
+
         MODIFIED_MODELS.add(model);
         resetVanillaPivots(model);
 
@@ -65,11 +73,11 @@ public final class ExecutionAnimationHandler {
         }
 
         if (session.state() == ExecutionState.EXECUTING) {
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(
+                    session.executionStyle(), session.variantSeed(), session.woundOnly());
             if (clip != null) {
                 float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
                 float blend = Mth.clamp(animTicks / TRANSITION_BLEND_TICKS, 0.0f, 1.0f);
-                // Smoothly blend out of the grapple hold during the first 3 ticks of executing
                 if (blend < 0.999f) {
                     if (isInitiator) {
                         applyInitiatorGrapplePose(model, session, ageInTicks);
@@ -85,7 +93,6 @@ public final class ExecutionAnimationHandler {
             }
         }
 
-        // Procedural poses for DASHING, WHIFFED, GRAPPLING (or fallback if clip missing)
         if (isInitiator) {
             applyInitiatorProceduralPose(model, session, animTicks, ageInTicks);
         } else {
@@ -130,10 +137,6 @@ public final class ExecutionAnimationHandler {
         }
     }
 
-    /**
-     * Resets vanilla bone pivot coordinates before applying execution poses so third-party
-     * animation mods (e.g. Better Combat / playerAnimator idle poses) cannot leave offset drift.
-     */
     private static void resetVanillaPivots(HumanoidModel<?> model) {
         model.head.setPos(0.0f, 0.0f, 0.0f);
         model.body.setPos(0.0f, 0.0f, 0.0f);
@@ -209,12 +212,42 @@ public final class ExecutionAnimationHandler {
         }
     }
 
+    /**
+     * Weapon-specific grappling hold poses (plus Katana coiled in-place iai draw stance).
+     */
     private static void applyInitiatorGrapplePose(
             HumanoidModel<?> model,
             ClientExecutionCache.SessionSnapshot session,
             float ageInTicks
     ) {
         float progress = Mth.clamp(session.progress(), 0.0f, 1.0f);
+        ExecutionStyle style = session.executionStyle() != null ? session.executionStyle() : ExecutionStyle.UNARMED;
+
+        // Katana in-place stealth iai crouch (no physical grapple)
+        if (session.inPlaceCharge() || style == ExecutionStyle.KATANA) {
+            float breath = Mth.sin(ageInTicks * 0.35f) * 0.025f;
+            model.body.xRot = 0.34f + 0.14f * progress + breath;
+            model.body.yRot = -0.32f - 0.12f * progress;
+            model.body.zRot = -0.06f;
+            model.head.xRot = -0.18f - 0.05f * progress;
+            model.head.yRot = 0.26f + 0.08f * progress;
+
+            model.leftLeg.xRot = -0.46f - 0.10f * progress;
+            model.leftLeg.zRot = -0.14f;
+            model.rightLeg.xRot = 0.44f + 0.10f * progress;
+            model.rightLeg.zRot = 0.14f;
+
+            // Left hand steadies scabbard at left hip; right hand poised on hilt ready to draw
+            model.leftArm.xRot = -0.58f - 0.12f * progress;
+            model.leftArm.yRot = 0.36f;
+            model.leftArm.zRot = 0.22f;
+
+            model.rightArm.xRot = -0.76f - 0.16f * progress;
+            model.rightArm.yRot = 0.62f + 0.10f * progress;
+            model.rightArm.zRot = -0.28f;
+            return;
+        }
+
         float balanceRatio = session.balanceRatio();
         float struggle = Mth.sin(ageInTicks * 0.75f) * (0.08f - 0.03f * progress);
         float twist = balanceRatio * 0.32f + struggle;
@@ -230,13 +263,62 @@ public final class ExecutionAnimationHandler {
         model.rightLeg.xRot = 0.24f + 0.16f * progress - balanceRatio * 0.12f;
         model.rightLeg.zRot = 0.12f;
 
-        model.rightArm.xRot = -1.45f - 0.10f * progress;
-        model.rightArm.yRot = 0.65f + twist * 0.4f;
-        model.rightArm.zRot = -0.35f;
+        switch (style) {
+            case DAGGER -> {
+                // Left hand clamps shoulder/mouth; right arm cocked low reverse-grip at target's ribs/neck
+                model.leftArm.xRot = -1.52f - 0.10f * progress;
+                model.leftArm.yRot = -0.42f + twist * 0.35f;
+                model.leftArm.zRot = 0.24f;
 
-        model.leftArm.xRot = -1.25f - 0.10f * progress;
-        model.leftArm.yRot = -0.55f + twist * 0.4f;
-        model.leftArm.zRot = 0.25f;
+                model.rightArm.xRot = -0.92f - 0.18f * progress;
+                model.rightArm.yRot = 0.38f + twist * 0.45f;
+                model.rightArm.zRot = -0.42f;
+            }
+            case SWORD -> {
+                // Left arm locks shoulder; right arm holds blade horizontally across target's throat
+                model.leftArm.xRot = -1.36f - 0.10f * progress;
+                model.leftArm.yRot = -0.52f + twist * 0.35f;
+                model.leftArm.zRot = 0.22f;
+
+                model.rightArm.xRot = -1.26f - 0.12f * progress;
+                model.rightArm.yRot = 0.78f + twist * 0.42f;
+                model.rightArm.zRot = -0.52f;
+            }
+            case HEAVY -> {
+                // Both hands brace heavy shaft/haft high against target's neck & pull back with weight
+                model.body.xRot = -0.04f + 0.12f * progress;
+                model.leftArm.xRot = -1.56f - 0.14f * progress;
+                model.leftArm.yRot = -0.28f + twist * 0.4f;
+                model.leftArm.zRot = 0.34f;
+
+                model.rightArm.xRot = -1.62f - 0.14f * progress;
+                model.rightArm.yRot = 0.32f + twist * 0.4f;
+                model.rightArm.zRot = -0.34f;
+            }
+            case POLEARM -> {
+                // Diagonal shaft leverage lock across shoulder & neck, low wide stance
+                model.leftLeg.xRot = -0.32f - 0.16f * progress + balanceRatio * 0.12f;
+                model.rightLeg.xRot = 0.34f + 0.16f * progress - balanceRatio * 0.12f;
+
+                model.leftArm.xRot = -1.64f - 0.10f * progress;
+                model.leftArm.yRot = -0.18f + twist * 0.35f;
+                model.leftArm.zRot = 0.28f;
+
+                model.rightArm.xRot = -0.84f - 0.12f * progress;
+                model.rightArm.yRot = 0.56f + twist * 0.40f;
+                model.rightArm.zRot = -0.44f;
+            }
+            default -> {
+                // UNARMED: classic rear naked chokehold
+                model.rightArm.xRot = -1.45f - 0.10f * progress;
+                model.rightArm.yRot = 0.65f + twist * 0.4f;
+                model.rightArm.zRot = -0.35f;
+
+                model.leftArm.xRot = -1.25f - 0.10f * progress;
+                model.leftArm.yRot = -0.55f + twist * 0.4f;
+                model.leftArm.zRot = 0.25f;
+            }
+        }
     }
 
     private static void applyTargetProceduralPose(
@@ -245,7 +327,7 @@ public final class ExecutionAnimationHandler {
             float animTicks,
             float ageInTicks
     ) {
-        if (session.state() == ExecutionState.GRAPPLING) {
+        if (session.state() == ExecutionState.GRAPPLING && !session.inPlaceCharge()) {
             applyTargetGrapplePose(model, session, ageInTicks);
         }
     }
@@ -257,17 +339,22 @@ public final class ExecutionAnimationHandler {
     ) {
         float progress = Mth.clamp(session.progress(), 0.0f, 1.0f);
         float dir = session.enemyDir() != 0 ? session.enemyDir() : 1.0f;
+        ExecutionStyle style = session.executionStyle() != null ? session.executionStyle() : ExecutionStyle.UNARMED;
+
+        // Weapon-specific head/torso tilt reaction (e.g., pulled back harder by heavy/polearm shaft)
+        float neckPullBias = (style == ExecutionStyle.HEAVY || style == ExecutionStyle.POLEARM) ? -0.16f
+                : (style == ExecutionStyle.DAGGER ? 0.08f : 0.0f);
 
         if (progress < 0.33f) {
             float s = progress / 0.33f;
             float struggle = Mth.sin(ageInTicks * 1.05f) * 0.24f + dir * 0.25f;
             float armJitter = Mth.sin(ageInTicks * 0.95f) * 0.18f;
 
-            model.head.xRot = -0.18f - 0.08f * s;
+            model.head.xRot = -0.18f - 0.08f * s + neckPullBias;
             model.head.yRot = struggle * 0.85f;
             model.head.zRot = struggle * 0.35f;
 
-            model.body.xRot = 0.05f * s;
+            model.body.xRot = 0.05f * s + neckPullBias * 0.4f;
             model.body.yRot = struggle * 0.45f;
             model.body.zRot = struggle * 0.16f;
 
@@ -288,11 +375,11 @@ public final class ExecutionAnimationHandler {
             float struggle = Mth.sin(ageInTicks * 0.65f) * 0.18f + dir * 0.22f;
             float armJitter = Mth.sin(ageInTicks * 0.60f) * 0.12f;
 
-            model.head.xRot = Mth.lerp(s, -0.26f, -0.48f);
+            model.head.xRot = Mth.lerp(s, -0.26f, -0.48f) + neckPullBias;
             model.head.yRot = struggle * 0.65f;
             model.head.zRot = struggle * 0.28f;
 
-            model.body.xRot = Mth.lerp(s, 0.05f, 0.16f);
+            model.body.xRot = Mth.lerp(s, 0.05f, 0.16f) + neckPullBias * 0.3f;
             model.body.yRot = struggle * 0.35f;
             model.body.zRot = struggle * 0.14f;
 
@@ -312,7 +399,7 @@ public final class ExecutionAnimationHandler {
             float s = (progress - 0.66f) / 0.34f;
             float weakFlail = Mth.sin(ageInTicks * 0.48f) * 0.16f;
 
-            model.head.xRot = Mth.lerp(s, -0.48f, -0.62f);
+            model.head.xRot = Mth.lerp(s, -0.48f, -0.62f) + neckPullBias * 0.5f;
             model.head.yRot = dir * 0.20f + weakFlail * 0.8f;
             model.head.zRot = dir * 0.18f;
 
@@ -351,7 +438,8 @@ public final class ExecutionAnimationHandler {
 
         ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getSession(entity.getId());
         if (session == null || !session.active() || session.state() == ExecutionState.IDLE
-                || entity.getId() != session.targetId()) {
+                || entity.getId() != session.targetId()
+                || (session.inPlaceCharge() && session.state() == ExecutionState.GRAPPLING)) {
             if (MODIFIED_HIERARCHICAL_MODELS.contains(model)) {
                 head.zRot = 0.0f;
             }
@@ -377,7 +465,8 @@ public final class ExecutionAnimationHandler {
             head.yRot = struggle * 0.75f;
             head.zRot = struggle * 0.25f;
         } else if (session.state() == ExecutionState.EXECUTING) {
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(
+                    session.executionStyle(), session.variantSeed(), session.woundOnly());
             if (clip != null) {
                 float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
                 PoseTransform tf = clip.sampleTargetBone("head", clipTick);

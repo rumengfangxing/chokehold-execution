@@ -47,6 +47,9 @@ public class ExecutionSession {
     private boolean weaponExecute;
     private ExecutionStyle executionStyle = ExecutionStyle.UNARMED;
     private int variantSeed = 0;
+    private boolean woundOnly = false;
+    private boolean inPlaceCharge = false;
+    private boolean counterFlash = false;
     private boolean lethalSettled;
     private int lastStrainSoundTick = -100;
 
@@ -259,6 +262,30 @@ public class ExecutionSession {
         this.variantSeed = variantSeed;
     }
 
+    public boolean isWoundOnly() {
+        return woundOnly;
+    }
+
+    public void setWoundOnly(boolean woundOnly) {
+        this.woundOnly = woundOnly;
+    }
+
+    public boolean isInPlaceCharge() {
+        return inPlaceCharge;
+    }
+
+    public void setInPlaceCharge(boolean inPlaceCharge) {
+        this.inPlaceCharge = inPlaceCharge;
+    }
+
+    public boolean isCounterFlash() {
+        return counterFlash;
+    }
+
+    public void setCounterFlash(boolean counterFlash) {
+        this.counterFlash = counterFlash;
+    }
+
     public boolean isLethalSettled() {
         return lethalSettled;
     }
@@ -278,6 +305,36 @@ public class ExecutionSession {
         return !(lethalSettled && !targetAlive);
     }
 
+    public boolean stepGrapplePhysics(
+            double playerAttack,
+            double targetAttack,
+            double playerVolume,
+            double targetVolume,
+            double targetMaxHealth,
+            boolean isPvpTarget,
+            int stackIntervalTicks,
+            int maxStacks,
+            int minGrappleTicks,
+            double baseDrift,
+            double playerControlForce,
+            int switchMinTicks,
+            int switchMaxTicks,
+            int warningTicks,
+            double healthFactor,
+            double attackFactor,
+            double playerAtkMultiplier,
+            double volumeBase,
+            double volumeScale
+    ) {
+        return stepGrapplePhysics(
+                playerAttack, targetAttack, playerVolume, targetVolume, targetMaxHealth,
+                0.0, 1.0, isPvpTarget,
+                stackIntervalTicks, maxStacks, minGrappleTicks,
+                baseDrift, playerControlForce, switchMinTicks, switchMaxTicks, warningTicks,
+                healthFactor, attackFactor, playerAtkMultiplier, volumeBase, volumeScale
+        );
+    }
+
     /**
      * Pure grapple-tick calculation helper (also usable directly by unit tests).
      *
@@ -289,6 +346,8 @@ public class ExecutionSession {
             double playerVolume,
             double targetVolume,
             double targetMaxHealth,
+            double targetArmor,
+            double targetHpRatio,
             boolean isPvpTarget,
             int stackIntervalTicks,
             int maxStacks,
@@ -324,7 +383,8 @@ public class ExecutionSession {
         // 2. Compute balance drift + player counter force
         double atkRatio = ExecutionFormula.computeAttackRatio(playerAttack, targetAttack);
         double volRatio = ExecutionFormula.computeVolumeRatio(playerVolume, targetVolume);
-        double drift = ExecutionFormula.computeEnemyDriftPerTick(this.enemyDir, baseDrift, atkRatio, volRatio, this.debuffStacks);
+        double drift = ExecutionFormula.computeEnemyDriftPerTick(
+                this.enemyDir, baseDrift, atkRatio, volRatio, this.debuffStacks, targetArmor, targetHpRatio);
         int playerInput = getInitiatorNetInput();
         double control = playerInput * playerControlForce;
 
@@ -332,8 +392,7 @@ public class ExecutionSession {
         this.balance += drift + control;
         boolean inCenter = ExecutionFormula.isInCenterRecoveryZone(this.balance, this.maxBalance);
 
-        // Center-control positive feedback:
-        // +2 stackTimerTicks on snap-back into center, +1 every 2 ticks while actively holding/countering in center
+        // Center-control positive feedback
         if (inCenter && playerInput != 0) {
             if (wasOutsideCenter) {
                 this.stackTimerTicks += 2;
@@ -404,7 +463,9 @@ public class ExecutionSession {
                 weaponExecute,
                 hitTick,
                 executionStyle,
-                variantSeed
+                variantSeed,
+                woundOnly,
+                inPlaceCharge
         );
     }
 }

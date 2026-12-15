@@ -41,6 +41,7 @@ public final class ClientExecutionEvents {
     @SubscribeEvent
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
         event.register(ExecutionKeybinds.EXECUTE_KEY);
+        event.register(ExecutionKeybinds.KATANA_PARRY_KEY);
     }
 
     @SubscribeEvent
@@ -120,6 +121,33 @@ public final class ClientExecutionEvents {
                 }
                 ExecutionVfxRenderer.spawnBloodBurst(level, pos.subtract(0.0, 0.2, 0.0), yaw, 0.75f);
                 spawnParticles(level, ParticleTypes.CRIT, pos, 10, 0.25, 0.24);
+            }
+            case HEAVY_WOUND -> {
+                if (involvesLocal) {
+                    ClientExecutionCache.triggerSubImpact(0.85f);
+                }
+                ExecutionVfxRenderer.spawnShockRing(pos, 0xFFE6C88A, 0.95f);
+                ExecutionVfxRenderer.spawnGroundDust(level, footPos, 0.80f);
+                spawnParticles(level, ParticleTypes.CRIT, pos, 14, 0.35, 0.28);
+            }
+            case KATANA_PARRY_START -> {
+                if (involvesLocal) {
+                    ExecutionCameraController.addTrauma(0.12f);
+                }
+                spawnParticles(level, ParticleTypes.CRIT, pos, 4, 0.22, 0.14);
+            }
+            case KATANA_PARRY_SUCCESS -> {
+                if (involvesLocal) {
+                    ClientExecutionCache.triggerSubImpact(1.0f);
+                }
+                ExecutionVfxRenderer.spawnShockRing(pos, 0xFFE8F2FF, 1.15f);
+                ExecutionVfxRenderer.spawnSlashArc(pos, yaw, 14.0f, 0.0f, 0xFFE8F2FF, 1.05f);
+                spawnParticles(level, ParticleTypes.CRIT, pos, 12, 0.30, 0.22);
+            }
+            case KATANA_PARRY_FAIL -> {
+                if (involvesLocal) {
+                    ExecutionCameraController.addTrauma(0.18f);
+                }
             }
             case TOTEM_SAVED -> {
                 if (involvesLocal) {

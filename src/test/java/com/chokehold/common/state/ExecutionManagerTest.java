@@ -74,8 +74,11 @@ class ExecutionManagerTest {
     }
 
     @Test
-    void syncSessionPacketRoundTripsHitTick() {
+    void syncSessionPacketRoundTripsHitTickAndFlags() {
         ExecutionSession session = createSession();
+        session.setStyle(ExecutionStyle.KATANA);
+        session.setWoundOnly(true);
+        session.setInPlaceCharge(true);
         session.setState(ExecutionState.EXECUTING, 26);
         S2CSyncSessionPacket pkt = session.toSyncPacket(true, 18);
 
@@ -85,6 +88,9 @@ class ExecutionManagerTest {
 
         assertTrue(decoded.isActive());
         assertEquals(ExecutionState.EXECUTING, decoded.getState());
+        assertEquals(ExecutionStyle.KATANA, decoded.getStyle());
         assertEquals(18, decoded.hitTick());
+        assertTrue(decoded.isWoundOnly());
+        assertTrue(decoded.isInPlaceCharge());
     }
 }

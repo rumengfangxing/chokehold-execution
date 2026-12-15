@@ -30,6 +30,8 @@ public class S2CSyncSessionPacket {
     private final int hitTick;
     private final ExecutionStyle executionStyle;
     private final int variantSeed;
+    private final boolean woundOnly;
+    private final boolean inPlaceCharge;
 
     public S2CSyncSessionPacket(
             boolean active,
@@ -50,30 +52,7 @@ public class S2CSyncSessionPacket {
     ) {
         this(active, initiatorId, targetId, state, stateTicks, maxStateTicks, progress, balance, maxBalance,
                 debuffStacks, enemyDir, pendingEnemyDir, enemyDirSwitchCountdown, weaponExecute, hitTick,
-                weaponExecute ? ExecutionStyle.SWORD : ExecutionStyle.UNARMED);
-    }
-
-    public S2CSyncSessionPacket(
-            boolean active,
-            int initiatorId,
-            int targetId,
-            ExecutionState state,
-            int stateTicks,
-            int maxStateTicks,
-            float progress,
-            float balance,
-            float maxBalance,
-            int debuffStacks,
-            int enemyDir,
-            int pendingEnemyDir,
-            int enemyDirSwitchCountdown,
-            boolean weaponExecute,
-            int hitTick,
-            ExecutionStyle executionStyle
-    ) {
-        this(active, initiatorId, targetId, state, stateTicks, maxStateTicks, progress, balance, maxBalance,
-                debuffStacks, enemyDir, pendingEnemyDir, enemyDirSwitchCountdown, weaponExecute, hitTick,
-                executionStyle, 0);
+                weaponExecute ? ExecutionStyle.SWORD : ExecutionStyle.UNARMED, 0, false, false);
     }
 
     public S2CSyncSessionPacket(
@@ -95,6 +74,32 @@ public class S2CSyncSessionPacket {
             ExecutionStyle executionStyle,
             int variantSeed
     ) {
+        this(active, initiatorId, targetId, state, stateTicks, maxStateTicks, progress, balance, maxBalance,
+                debuffStacks, enemyDir, pendingEnemyDir, enemyDirSwitchCountdown, weaponExecute, hitTick,
+                executionStyle, variantSeed, false, false);
+    }
+
+    public S2CSyncSessionPacket(
+            boolean active,
+            int initiatorId,
+            int targetId,
+            ExecutionState state,
+            int stateTicks,
+            int maxStateTicks,
+            float progress,
+            float balance,
+            float maxBalance,
+            int debuffStacks,
+            int enemyDir,
+            int pendingEnemyDir,
+            int enemyDirSwitchCountdown,
+            boolean weaponExecute,
+            int hitTick,
+            ExecutionStyle executionStyle,
+            int variantSeed,
+            boolean woundOnly,
+            boolean inPlaceCharge
+    ) {
         this.active = active;
         this.initiatorId = initiatorId;
         this.targetId = targetId;
@@ -112,6 +117,8 @@ public class S2CSyncSessionPacket {
         this.hitTick = hitTick;
         this.executionStyle = executionStyle != null ? executionStyle : (weaponExecute ? ExecutionStyle.SWORD : ExecutionStyle.UNARMED);
         this.variantSeed = variantSeed;
+        this.woundOnly = woundOnly;
+        this.inPlaceCharge = inPlaceCharge;
     }
 
     public static S2CSyncSessionPacket inactive(int initiatorId, int targetId) {
@@ -189,6 +196,14 @@ public class S2CSyncSessionPacket {
         return variantSeed;
     }
 
+    public boolean isWoundOnly() {
+        return woundOnly;
+    }
+
+    public boolean isInPlaceCharge() {
+        return inPlaceCharge;
+    }
+
     public static void setHandler(Consumer<S2CSyncSessionPacket> clientHandler) {
         handler = clientHandler != null ? clientHandler : pkt -> {};
     }
@@ -211,6 +226,8 @@ public class S2CSyncSessionPacket {
         buf.writeVarInt(pkt.hitTick);
         buf.writeEnum(pkt.executionStyle);
         buf.writeVarInt(pkt.variantSeed);
+        buf.writeBoolean(pkt.woundOnly);
+        buf.writeBoolean(pkt.inPlaceCharge);
     }
 
     public static S2CSyncSessionPacket decode(FriendlyByteBuf buf) {
@@ -231,7 +248,9 @@ public class S2CSyncSessionPacket {
                 buf.readBoolean(),
                 buf.readVarInt(),
                 buf.readEnum(ExecutionStyle.class),
-                buf.readVarInt()
+                buf.readVarInt(),
+                buf.readBoolean(),
+                buf.readBoolean()
         );
     }
 

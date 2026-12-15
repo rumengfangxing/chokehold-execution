@@ -29,6 +29,8 @@ public final class BetterCombatCompat {
     private static final String BETTER_COMBAT_MOD_ID = "bettercombat";
     private static final TagKey<Item> EXECUTION_WEAPONS_TAG =
             ItemTags.create(new ResourceLocation(ChokeholdMod.MOD_ID, "execution_weapons"));
+    public static final TagKey<Item> KATANA_WEAPONS_TAG =
+            ItemTags.create(new ResourceLocation(ChokeholdMod.MOD_ID, "katana_weapons"));
 
     private static volatile boolean initialized = false;
     private static volatile boolean loaded = false;
@@ -81,6 +83,10 @@ public final class BetterCombatCompat {
         }
     }
 
+    public static boolean isKatanaWeapon(@Nullable LivingEntity entity) {
+        return resolveStyle(entity) == ExecutionStyle.KATANA;
+    }
+
     /**
      * Resolves the realistic finisher style for the initiator's current equipment.
      */
@@ -92,6 +98,12 @@ public final class BetterCombatCompat {
         if (mainHand.isEmpty()) {
             return ExecutionStyle.UNARMED;
         }
+
+        // Explicit katana tag takes top priority
+        if (mainHand.is(KATANA_WEAPONS_TAG)) {
+            return ExecutionStyle.KATANA;
+        }
+
         ItemStack offHand = initiator.getOffhandItem();
 
         // 1. Try Better Combat WeaponRegistry via reflection
@@ -102,15 +114,18 @@ public final class BetterCombatCompat {
                     String category = categoryMethod != null ? asString(categoryMethod.invoke(attrs)) : "";
                     boolean twoHanded = isTwoHandedMethod != null && Boolean.TRUE.equals(isTwoHandedMethod.invoke(attrs));
 
+                    ExecutionStyle mapped = mapCategory(category, twoHanded);
+                    if (mapped == ExecutionStyle.KATANA) {
+                        return ExecutionStyle.KATANA;
+                    }
+
                     // Dual-wielding one-handed weapons -> agile twin-strike dagger/dual style
                     if (!twoHanded && !offHand.isEmpty() && isWeaponLike(offHand, getAttributesMethod)) {
-                        ExecutionStyle dualCandidate = mapCategory(category, false);
-                        if (dualCandidate == ExecutionStyle.DAGGER || dualCandidate == ExecutionStyle.SWORD) {
+                        if (mapped == ExecutionStyle.DAGGER || mapped == ExecutionStyle.SWORD) {
                             return ExecutionStyle.DAGGER;
                         }
                     }
 
-                    ExecutionStyle mapped = mapCategory(category, twoHanded);
                     if (mapped != null) {
                         return mapped;
                     }
@@ -148,6 +163,11 @@ public final class BetterCombatCompat {
         if (cat.contains("fist") || cat.contains("gauntlet")) {
             return ExecutionStyle.UNARMED;
         }
+        if (cat.contains("katana") || cat.contains("uchigatana") || cat.contains("tachi")
+                || cat.contains("nodachi") || cat.contains("odachi") || cat.contains("wakizashi")
+                || cat.contains("iai") || cat.contains("slashblade")) {
+            return ExecutionStyle.KATANA;
+        }
         if (cat.contains("dagger") || cat.contains("knife") || cat.contains("claw")
                 || cat.contains("sickle") || cat.contains("sai") || cat.contains("twin_blade")) {
             return ExecutionStyle.DAGGER;
@@ -163,9 +183,8 @@ public final class BetterCombatCompat {
                 || cat.contains("club") || cat.contains("heavy")) {
             return ExecutionStyle.HEAVY;
         }
-        if (cat.contains("sword") || cat.contains("katana") || cat.contains("rapier")
-                || cat.contains("cutlass") || cat.contains("saber") || cat.contains("blade")
-                || cat.contains("coral")) {
+        if (cat.contains("sword") || cat.contains("rapier") || cat.contains("cutlass")
+                || cat.contains("saber") || cat.contains("blade") || cat.contains("coral")) {
             return twoHanded ? ExecutionStyle.HEAVY : ExecutionStyle.SWORD;
         }
         return twoHanded ? ExecutionStyle.HEAVY : ExecutionStyle.SWORD;
@@ -179,7 +198,16 @@ public final class BetterCombatCompat {
         Item item = mainHand.getItem();
         ResourceLocation key = ForgeRegistries.ITEMS.getKey(item);
         String path = key != null ? key.getPath().toLowerCase(Locale.ROOT) : "";
+        String ns = key != null ? key.getNamespace().toLowerCase(Locale.ROOT) : "";
 
+        if (mainHand.is(KATANA_WEAPONS_TAG)
+                || ns.contains("slashblade")
+                || path.contains("katana") || path.contains("uchigatana") || path.contains("tachi")
+                || path.contains("nodachi") || path.contains("odachi") || path.contains("wakizashi")
+                || path.contains("nagakiba") || path.contains("slashblade") || path.contains("muramasa")
+                || path.contains("yamato")) {
+            return ExecutionStyle.KATANA;
+        }
         if (item instanceof TridentItem || path.contains("spear") || path.contains("halberd")
                 || path.contains("glaive") || path.contains("lance") || path.contains("scythe")
                 || path.contains("trident") || path.contains("pike") || path.contains("naginata")) {
@@ -213,7 +241,7 @@ public final class BetterCombatCompat {
         if (item instanceof SwordItem || item instanceof AxeItem || item instanceof TridentItem) {
             return true;
         }
-        if (stack.is(EXECUTION_WEAPONS_TAG)) {
+        if (stack.is(EXECUTION_WEAPONS_TAG) || stack.is(KATANA_WEAPONS_TAG)) {
             return true;
         }
         double bonusDamage = stack.getAttributeModifiers(EquipmentSlot.MAINHAND)

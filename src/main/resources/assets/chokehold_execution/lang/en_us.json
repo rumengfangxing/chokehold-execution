@@ -14,5 +14,6 @@
   "subtitles.chokehold_execution.grapple_strain": "Grapple struggle",
   "subtitles.chokehold_execution.grapple_break": "Grapple broken",
   "subtitles.chokehold_execution.neck_snap": "Neck snapped",
-  "subtitles.chokehold_execution.weapon_execute": "Weapon execution"
+  "subtitles.chokehold_execution.weapon_execute": "Weapon execution",
+  "key.chokehold_execution.katana_parry": "Katana Mikiri-Issen Parry"
 }

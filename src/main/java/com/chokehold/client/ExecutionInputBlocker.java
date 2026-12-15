@@ -1,13 +1,17 @@
 package com.chokehold.client;
 
 import com.chokehold.ChokeholdMod;
+import com.chokehold.common.compat.BetterCombatCompat;
 import com.chokehold.common.network.C2SGrappleInputPacket;
+import com.chokehold.common.network.C2SKatanaParryPacket;
 import com.chokehold.common.network.NetworkHandler;
 import com.chokehold.common.state.ExecutionState;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.item.UseAnim;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
@@ -42,6 +46,14 @@ public final class ExecutionInputBlocker {
             return;
         }
 
+        ClientExecutionCache.SessionSnapshot localSession = ClientExecutionCache.getLocalSession();
+        // If local player is the unaware target of an in-place Katana charge, do not lock their movement!
+        if (localSession != null && localSession.inPlaceCharge() && localSession.targetId() == mc.player.getId()) {
+            prevLeftHeld = false;
+            prevRightHeld = false;
+            return;
+        }
+
         ExecutionState state = ClientExecutionCache.getLocalState();
         if (!isMovementBlocked(state)) {
             prevLeftHeld = false;
@@ -68,9 +80,8 @@ public final class ExecutionInputBlocker {
                     || InputConstants.isKeyDown(window, GLFW.GLFW_KEY_RIGHT_ALT);
 
             if ((rawLeft && !prevLeftHeld) || (rawRight && !prevRightHeld)) {
-                ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getLocalSession();
-                if (session != null) {
-                    float balRatio = session.balanceRatio();
+                if (localSession != null && !localSession.inPlaceCharge()) {
+                    float balRatio = localSession.balanceRatio();
                     if ((rawLeft && balRatio > 0.15f) || (rawRight && balRatio < -0.15f)) {
                         ExecutionCameraController.onPlayerCounterTwist(rawLeft ? -1 : 1);
                     }
@@ -88,10 +99,35 @@ public final class ExecutionInputBlocker {
 
     @SubscribeEvent
     public static void onInteractionKey(InputEvent.InteractionKeyMappingTriggered event) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
         ExecutionState state = ClientExecutionCache.getLocalState();
+
+        // When IDLE, intercept Right-Click for Katana Mikiri-Issen parry if bound to Right-Click
         if (!state.isActive()) {
+            if (event.isUseItem()
+                    && player != null
+                    && mc.screen == null
+                    && ExecutionKeybinds.isKatanaParryBoundToRightClick()
+                    && !ExecutionKeybinds.hasInvalidInitiatorState(player)
+                    && BetterCombatCompat.isKatanaWeapon(player)) {
+                // Allow eating/drinking/shielding in offhand if offhand has an active use animation
+                boolean offhandUsable = !player.getOffhandItem().isEmpty()
+                        && player.getOffhandItem().getUseAnimation() != UseAnim.NONE;
+                if (!offhandUsable) {
+                    NetworkHandler.sendToServer(new C2SKatanaParryPacket());
+                    event.setCanceled(true);
+                    event.setSwingHand(false);
+                }
+            }
             return;
         }
+
+        ClientExecutionCache.SessionSnapshot localSession = ClientExecutionCache.getLocalSession();
+        if (localSession != null && localSession.inPlaceCharge() && player != null && localSession.targetId() == player.getId()) {
+            return;
+        }
+
         if (event.isAttack() || event.isUseItem() || event.isPickBlock()) {
             event.setCanceled(true);
             event.setSwingHand(false);

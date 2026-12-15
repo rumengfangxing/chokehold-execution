@@ -52,6 +52,7 @@ public final class ExecutionClip {
 
     private final String id;
     private final ExecutionStyle style;
+    private final boolean wound;
     private final float durationTicks;
     private final float hitTick;
     private final Map<String, List<TransformKeyframe>> initiatorBones;
@@ -65,6 +66,7 @@ public final class ExecutionClip {
     public ExecutionClip(
             String id,
             ExecutionStyle style,
+            boolean wound,
             float durationTicks,
             float hitTick,
             Map<String, List<TransformKeyframe>> initiatorBones,
@@ -77,6 +79,7 @@ public final class ExecutionClip {
     ) {
         this.id = id;
         this.style = style != null ? style : inferStyleFromId(id);
+        this.wound = wound;
         this.durationTicks = Math.max(1.0f, durationTicks);
         this.hitTick = Math.max(1.0f, hitTick);
         this.initiatorBones = initiatorBones;
@@ -94,6 +97,10 @@ public final class ExecutionClip {
 
     public ExecutionStyle getStyle() {
         return style;
+    }
+
+    public boolean isWound() {
+        return wound;
     }
 
     public float getDurationTicks() {
@@ -203,6 +210,7 @@ public final class ExecutionClip {
         ExecutionStyle style = root.has("style")
                 ? parseStyle(root.get("style").getAsString(), id)
                 : inferStyleFromId(id);
+        boolean wound = root.has("wound") ? root.get("wound").getAsBoolean() : id.startsWith("wound_");
         float duration = root.has("durationTicks") ? root.get("durationTicks").getAsFloat() : 30.0f;
         float hitTick = root.has("hitTick") ? root.get("hitTick").getAsFloat() : 18.0f;
 
@@ -215,7 +223,7 @@ public final class ExecutionClip {
         List<ClipEvent> events = parseEvents(root.getAsJsonArray("events"));
 
         return new ExecutionClip(
-                id, style, duration, hitTick,
+                id, style, wound, duration, hitTick,
                 initiatorBones, initiatorRoot,
                 targetBones, targetRoot,
                 nonHumanoid, camera, events

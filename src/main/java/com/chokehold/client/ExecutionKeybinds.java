@@ -1,10 +1,14 @@
 package com.chokehold.client;
 
 import com.chokehold.ChokeholdMod;
+import com.chokehold.common.combat.ExecutionLethalHandler;
+import com.chokehold.common.compat.BetterCombatCompat;
 import com.chokehold.common.math.ExecutionFormula;
+import com.chokehold.common.network.C2SKatanaParryPacket;
 import com.chokehold.common.network.C2STryExecutePacket;
 import com.chokehold.common.network.NetworkHandler;
 import com.chokehold.common.state.ExecutionState;
+import com.chokehold.common.state.ExecutionStyle;
 import com.chokehold.config.ExecutionClientConfig;
 import com.chokehold.config.ExecutionConfig;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -63,6 +67,15 @@ public final class ExecutionKeybinds {
             "key.categories.chokehold_execution"
     );
 
+    /** Dedicated Katana Mikiri-Issen counter key (default Right-Click, rebindable). */
+    public static final KeyMapping KATANA_PARRY_KEY = new KeyMapping(
+            "key.chokehold_execution.katana_parry",
+            KeyConflictContext.IN_GAME,
+            InputConstants.Type.MOUSE,
+            GLFW.GLFW_MOUSE_BUTTON_RIGHT,
+            "key.categories.chokehold_execution"
+    );
+
     private static int cachedPrimaryTargetId = -1;
     private static int[] cachedCandidateIds = EMPTY_IDS;
 
@@ -73,6 +86,11 @@ public final class ExecutionKeybinds {
         return cachedPrimaryTargetId;
     }
 
+    public static boolean isKatanaParryBoundToRightClick() {
+        InputConstants.Key key = KATANA_PARRY_KEY.getKey();
+        return key.getType() == InputConstants.Type.MOUSE && key.getValue() == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+    }
+
     public static void onClientTick() {
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
@@ -80,7 +98,10 @@ public final class ExecutionKeybinds {
             cachedPrimaryTargetId = -1;
             cachedCandidateIds = EMPTY_IDS;
             while (EXECUTE_KEY.consumeClick()) {
-                // Drain clicks while GUI is open or player is unavailable
+                // Drain clicks while GUI is open
+            }
+            while (KATANA_PARRY_KEY.consumeClick()) {
+                // Drain clicks while GUI is open
             }
             return;
         }
@@ -93,6 +114,16 @@ public final class ExecutionKeybinds {
         } else {
             cachedPrimaryTargetId = -1;
             cachedCandidateIds = EMPTY_IDS;
+        }
+
+        // Handle dedicated Katana Mikiri-Issen parry key (when bound to a non-RMB key, or fallback click)
+        while (KATANA_PARRY_KEY.consumeClick()) {
+            if (!isKatanaParryBoundToRightClick()
+                    && ClientExecutionCache.getLocalState() == ExecutionState.IDLE
+                    && !hasInvalidInitiatorState(player)
+                    && BetterCombatCompat.isKatanaWeapon(player)) {
+                NetworkHandler.sendToServer(new C2SKatanaParryPacket());
+            }
         }
 
         while (EXECUTE_KEY.consumeClick()) {
@@ -116,7 +147,7 @@ public final class ExecutionKeybinds {
         }
     }
 
-    private static boolean hasInvalidInitiatorState(LocalPlayer player) {
+    public static boolean hasInvalidInitiatorState(LocalPlayer player) {
         return !player.isAlive()
                 || player.isSpectator()
                 || player.isPassenger()
@@ -143,8 +174,9 @@ public final class ExecutionKeybinds {
     }
 
     private static int[] findTopCandidateIds(LocalPlayer player) {
+        ExecutionStyle style = BetterCombatCompat.resolveStyle(player);
         double maxVertical = ExecutionConfig.MAX_VERTICAL_DIFF.get();
-        double maxRange = ExecutionFormula.maxHorizontalRange(player.getAttributeValue(Attributes.MOVEMENT_SPEED));
+        double maxRange = ExecutionFormula.maxHorizontalRange(player.getAttributeValue(Attributes.MOVEMENT_SPEED), style);
         Vec3 eyePos = player.getEyePosition();
         Vec3 lookVec = player.getLookAngle().normalize();
         AABB searchBox = player.getBoundingBox().inflate(maxRange, maxVertical, maxRange);
@@ -168,7 +200,7 @@ public final class ExecutionKeybinds {
                 continue;
             }
 
-            if (candidate.getType().is(EXECUTION_BLACKLIST_TAG)) {
+            if (candidate.getType().is(EXECUTION_BLACKLIST_TAG) || ExecutionLethalHandler.isBossEntity(candidate)) {
                 continue;
             }
             if (!candidate.getType().is(EXECUTION_WHITELIST_TAG) && !isDefaultHumanoidOrQualifiedTarget(candidate)) {
@@ -194,8 +226,21 @@ public final class ExecutionKeybinds {
                 )) {
                     continue;
                 }
-            } else if (candidate instanceof Mob mob && mob.getTarget() != null) {
-                continue;
+            } else if (candidate instanceof Mob mob) {
+                if (mob.getTarget() != null) {
+                    continue;
+                }
+                if (ExecutionConfig.REQUIRE_SNEAK_OR_BACKSTAB_FOR_PVE.get() && !player.isCrouching()) {
+                    Vec3 look = mob.getLookAngle();
+                    Vec3 toInitiator = player.position().subtract(mob.position());
+                    if (!ExecutionFormula.isWithinRearBlindSpot(
+                            look.x, look.z,
+                            toInitiator.x, toInitiator.z,
+                            ExecutionConfig.PVE_BACKSTAB_ANGLE_DEGREES.get()
+                    )) {
+                        continue;
+                    }
+                }
             }
 
             Vec3 targetCenter = candidate.getBoundingBox().getCenter();

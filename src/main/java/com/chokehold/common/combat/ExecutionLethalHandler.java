@@ -8,11 +8,17 @@ import com.chokehold.mixin.LivingEntityInvoker;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.DamageType;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
+import net.minecraft.world.entity.boss.wither.WitherBoss;
+import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -26,10 +32,10 @@ import java.lang.reflect.Method;
 import java.util.Optional;
 
 /**
- * Handles lethal execution settlement at the finisher hit frame:
- * 1. Fires {@link ExecutionKillEvent}
- * 2. Checks vanilla Totem of Undying and optional Curios API totems
- * 3. Fires {@link ForgeHooks#onLivingDeath} and bypasses hurt() damage caps via setHealth(0) + die()
+ * Handles lethal execution settlement and non-lethal heavy-wound direct-damage settlement:
+ * - Lethal settlement: fires ExecutionKillEvent, checks vanilla/Curios totems, bypasses damage caps for trash-clear targets.
+ * - Heavy-wound settlement: deals armor-piercing direct damage via normal hurt() (no % max-HP scaling),
+ *   applies brief stagger debuffs, and separates initiator/target into combat.
  */
 public final class ExecutionLethalHandler {
 
@@ -38,14 +44,30 @@ public final class ExecutionLethalHandler {
             new ResourceLocation(ChokeholdMod.MOD_ID, "execution")
     );
 
+    private static final TagKey<EntityType<?>> FORGE_BOSSES_TAG = TagKey.create(
+            Registries.ENTITY_TYPE,
+            new ResourceLocation("forge", "bosses")
+    );
+
     public enum SettlementResult {
         KILLED,
+        WOUNDED,
         TOTEM_SAVED,
         CANCELLED,
         DEATH_PREVENTED
     }
 
     private ExecutionLethalHandler() {
+    }
+
+    public static boolean isBossEntity(LivingEntity target) {
+        if (target == null) {
+            return false;
+        }
+        return target.getType().is(FORGE_BOSSES_TAG)
+                || target instanceof WitherBoss
+                || target instanceof EnderDragon
+                || target instanceof Warden;
     }
 
     public static DamageSource createExecutionDamageSource(LivingEntity initiator, LivingEntity target) {
@@ -55,6 +77,51 @@ public final class ExecutionLethalHandler {
                         .getHolderOrThrow(EXECUTION_DAMAGE_TYPE),
                 initiator
         );
+    }
+
+    /**
+     * Non-lethal heavy wound settlement for targets above the instant-lethal threshold (or bosses).
+     * Applies pre-computed armor-piercing direct damage through normal hurt() + stagger + knockback separation.
+     */
+    public static SettlementResult settleHeavyWound(
+            LivingEntity initiator,
+            LivingEntity target,
+            float directDamage,
+            int debuffTicks
+    ) {
+        if (initiator == null || target == null || target.level().isClientSide || !target.isAlive()) {
+            return SettlementResult.CANCELLED;
+        }
+
+        DamageSource executionSource = createExecutionDamageSource(initiator, target);
+        target.invulnerableTime = 0;
+        target.hurt(executionSource, Math.max(1.0F, directDamage));
+
+        if (!target.isAlive() || target.isDeadOrDying()) {
+            return SettlementResult.KILLED;
+        }
+
+        if (debuffTicks > 0) {
+            target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, Math.max(20, debuffTicks / 2), 1, false, true, true));
+            target.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, debuffTicks, 0, false, true, true));
+        }
+
+        if (target instanceof Mob mob && initiator.isAlive()) {
+            mob.setTarget(initiator);
+            mob.setLastHurtByMob(initiator);
+        }
+
+        // Separate initiator and target slightly into combat stance
+        knockbackInitiator(initiator, target);
+        Vec3 pushTarget = target.position().subtract(initiator.position());
+        Vec3 horiz = new Vec3(pushTarget.x, 0.0, pushTarget.z);
+        if (horiz.lengthSqr() > 1e-4) {
+            horiz = horiz.normalize().scale(0.35);
+            target.setDeltaMovement(horiz.x, 0.14, horiz.z);
+            target.hurtMarked = true;
+        }
+
+        return SettlementResult.WOUNDED;
     }
 
     public static SettlementResult settleFinisher(LivingEntity initiator, LivingEntity target) {
@@ -87,9 +154,6 @@ public final class ExecutionLethalHandler {
         }
 
         // 2. Bypass hurt() damage-cap chains while preserving player kill credit, Looting, XP, and killed_by_player loot.
-        // Setting lastHurtByMob + lastHurtByPlayer (which also sets lastHurtByPlayerTime = 100) is required
-        // so dropAllDeathLoot() treats this as a player kill rather than an environmental death.
-        // target.die() internally fires ForgeHooks.onLivingDeath(target, executionSource) once.
         float prevHealth = target.getHealth();
         target.setLastHurtByMob(initiator);
         if (initiator instanceof Player player) {
@@ -123,15 +187,12 @@ public final class ExecutionLethalHandler {
             horizontal = target.getLookAngle().multiply(-1.0, 0.0, -1.0);
         }
         if (horizontal.lengthSqr() > 1e-4) {
-            horizontal = horizontal.normalize().scale(0.55);
-            initiator.setDeltaMovement(horizontal.x, 0.25, horizontal.z);
+            horizontal = horizontal.normalize().scale(0.50);
+            initiator.setDeltaMovement(horizontal.x, 0.22, horizontal.z);
             initiator.hurtMarked = true;
         }
     }
 
-    /**
-     * Soft-compatibility reflection lookup for Totem of Undying in Curios API slots.
-     */
     private static boolean tryTriggerCuriosTotem(LivingEntity target) {
         if (!ModList.get().isLoaded("curios")) {
             return false;

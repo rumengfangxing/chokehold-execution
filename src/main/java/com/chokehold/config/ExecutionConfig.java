@@ -8,6 +8,7 @@ public final class ExecutionConfig {
     // Section 2: Trigger conditions & target filtering
     public static final ForgeConfigSpec.BooleanValue ENABLE_PVP_EXECUTION;
     public static final ForgeConfigSpec.IntValue COOLDOWN_TICKS;
+    public static final ForgeConfigSpec.IntValue SUCCESS_COOLDOWN_TICKS;
     public static final ForgeConfigSpec.IntValue MIN_FOOD_LEVEL;
     public static final ForgeConfigSpec.IntValue FOOD_COST;
     public static final ForgeConfigSpec.DoubleValue MAX_VERTICAL_DIFF;
@@ -16,10 +17,14 @@ public final class ExecutionConfig {
     public static final ForgeConfigSpec.DoubleValue MAX_HORIZONTAL_RANGE;
     public static final ForgeConfigSpec.DoubleValue PVP_BACKSTAB_ANGLE_DEGREES;
     public static final ForgeConfigSpec.BooleanValue REQUIRE_SNEAK_FOR_PVP;
+    public static final ForgeConfigSpec.BooleanValue REQUIRE_SNEAK_OR_BACKSTAB_FOR_PVE;
+    public static final ForgeConfigSpec.DoubleValue PVE_BACKSTAB_ANGLE_DEGREES;
     public static final ForgeConfigSpec.IntValue AGGRO_MEMORY_TICKS;
     public static final ForgeConfigSpec.DoubleValue HEIGHT_RATIO_MIN;
     public static final ForgeConfigSpec.DoubleValue HEIGHT_RATIO_MAX;
     public static final ForgeConfigSpec.BooleanValue ALLOW_ALL_QUALIFIED_MOBS;
+    public static final ForgeConfigSpec.BooleanValue ENABLE_ALERT_NOISE;
+    public static final ForgeConfigSpec.DoubleValue ALERT_NOISE_SCALE;
 
     // Section 3: State machine timings & thresholds
     public static final ForgeConfigSpec.IntValue DASH_MIN_TICKS;
@@ -34,6 +39,9 @@ public final class ExecutionConfig {
     public static final ForgeConfigSpec.IntValue EXECUTING_HIT_TICK;
     public static final ForgeConfigSpec.DoubleValue EXTERNAL_HIT_INTERRUPT_RATIO;
     public static final ForgeConfigSpec.DoubleValue EXTERNAL_HIT_BALANCE_MULTIPLIER;
+    public static final ForgeConfigSpec.DoubleValue DASHING_DAMAGE_REDUCTION;
+    public static final ForgeConfigSpec.BooleanValue EXECUTING_INVULNERABLE;
+    public static final ForgeConfigSpec.DoubleValue EXECUTING_DAMAGE_REDUCTION;
 
     // Section 4: Combat formulas & balance
     public static final ForgeConfigSpec.IntValue DEBUFF_STACK_INTERVAL_TICKS;
@@ -57,6 +65,21 @@ public final class ExecutionConfig {
     public static final ForgeConfigSpec.IntValue ENEMY_DIR_SWITCH_MAX_TICKS;
     public static final ForgeConfigSpec.IntValue ENEMY_DIR_WARNING_TICKS;
 
+    // Section 4b: Lethal threshold, non-lethal heavy wound (direct damage + armor pen) & durability
+    public static final ForgeConfigSpec.DoubleValue LETHAL_CAP_BASE;
+    public static final ForgeConfigSpec.DoubleValue LETHAL_CAP_ATTACK_SCALE;
+    public static final ForgeConfigSpec.DoubleValue WOUND_DAMAGE_MULTIPLIER;
+    public static final ForgeConfigSpec.DoubleValue WOUND_ARMOR_PENETRATION;
+    public static final ForgeConfigSpec.IntValue WOUND_DEBUFF_TICKS;
+    public static final ForgeConfigSpec.DoubleValue DURABILITY_COST_SCALE;
+
+    // Section 4c: Katana in-place iai charge & right-click Mikiri-Issen counter
+    public static final ForgeConfigSpec.IntValue KATANA_CHARGE_TICKS;
+    public static final ForgeConfigSpec.IntValue KATANA_PARRY_WINDOW_TICKS;
+    public static final ForgeConfigSpec.IntValue KATANA_PARRY_FAIL_COOLDOWN_TICKS;
+    public static final ForgeConfigSpec.IntValue KATANA_PARRY_SUCCESS_COOLDOWN_TICKS;
+    public static final ForgeConfigSpec.IntValue KATANA_PARRY_FAIL_SLOW_TICKS;
+
     // Section 5: Post-execution rewards (survival & disengagement)
     public static final ForgeConfigSpec.DoubleValue REWARD_HEAL_MAX_HEALTH_RATIO;
     public static final ForgeConfigSpec.BooleanValue REWARD_OVERFLOW_TO_SHIELD;
@@ -76,6 +99,9 @@ public final class ExecutionConfig {
         COOLDOWN_TICKS = builder
                 .comment("Cooldown in ticks after whiffing or failing a grapple (default 40 = 2.0s).")
                 .defineInRange("cooldownTicks", 40, 0, 1200);
+        SUCCESS_COOLDOWN_TICKS = builder
+                .comment("Cooldown in ticks after a successful execution or heavy wound (default 80 = 4.0s).")
+                .defineInRange("successCooldownTicks", 80, 0, 1200);
         MIN_FOOD_LEVEL = builder
                 .comment("Minimum foodLevel required in survival/adventure mode to initiate an execution.")
                 .defineInRange("minFoodLevel", 6, 0, 20);
@@ -93,13 +119,19 @@ public final class ExecutionConfig {
                 .defineInRange("baseHorizontalRange", 3.5, 1.0, 10.0);
         MAX_HORIZONTAL_RANGE = builder
                 .comment("Maximum clamped horizontal execution range in blocks.")
-                .defineInRange("maxHorizontalRange", 5.0, 1.0, 16.0);
+                .defineInRange("maxHorizontalRange", 5.2, 1.0, 16.0);
         PVP_BACKSTAB_ANGLE_DEGREES = builder
                 .comment("Rear blind-spot cone angle in degrees for PvP execution.")
                 .defineInRange("pvpBackstabAngleDegrees", 120.0, 10.0, 180.0);
         REQUIRE_SNEAK_FOR_PVP = builder
                 .comment("Require initiator to be sneaking when executing another player.")
                 .define("requireSneakForPvp", true);
+        REQUIRE_SNEAK_OR_BACKSTAB_FOR_PVE = builder
+                .comment("Require initiator to be either crouching or within the mob's rear blind spot for PvE stealth initiation.")
+                .define("requireSneakOrBackstabForPve", true);
+        PVE_BACKSTAB_ANGLE_DEGREES = builder
+                .comment("Rear blind-spot cone angle in degrees for PvE execution when not crouching.")
+                .defineInRange("pveBackstabAngleDegrees", 160.0, 30.0, 180.0);
         AGGRO_MEMORY_TICKS = builder
                 .comment("Ticks since last hurt by initiator before an un-targeted mob can be executed.")
                 .defineInRange("aggroMemoryTicks", 100, 0, 1200);
@@ -110,8 +142,14 @@ public final class ExecutionConfig {
                 .comment("Maximum target/player bounding-box height ratio (exclusive upper bound).")
                 .defineInRange("heightRatioMax", 1.85, 0.5, 5.0);
         ALLOW_ALL_QUALIFIED_MOBS = builder
-                .comment("Allow executing any non-blacklisted monster/enemy Mob within the valid height ratio (enables out-of-the-box support for modded humanoid mobs such as Spore).")
+                .comment("Allow executing any non-blacklisted monster/enemy Mob within the valid height ratio.")
                 .define("allowAllQualifiedMobs", true);
+        ENABLE_ALERT_NOISE = builder
+                .comment("Alert nearby hostile mobs within the weapon's noise radius when an execution finisher lands.")
+                .define("enableAlertNoise", true);
+        ALERT_NOISE_SCALE = builder
+                .comment("Global multiplier applied to weapon execution noise radius.")
+                .defineInRange("alertNoiseScale", 1.0, 0.0, 3.0);
         builder.pop();
 
         builder.comment("State Machine Timings & Thresholds").push("state_machine");
@@ -151,6 +189,15 @@ public final class ExecutionConfig {
         EXTERNAL_HIT_BALANCE_MULTIPLIER = builder
                 .comment("Multiplier converting external hit damage into balance shift.")
                 .defineInRange("externalHitBalanceMultiplier", 6.0, 0.0, 50.0);
+        DASHING_DAMAGE_REDUCTION = builder
+                .comment("Damage reduction ratio while DASHING (0.50 = 50% damage reduction instead of full invulnerability).")
+                .defineInRange("dashingDamageReduction", 0.50, 0.0, 1.0);
+        EXECUTING_INVULNERABLE = builder
+                .comment("If true, initiator is completely invulnerable during EXECUTING. If false, executingDamageReduction applies.")
+                .define("executingInvulnerable", false);
+        EXECUTING_DAMAGE_REDUCTION = builder
+                .comment("Damage reduction ratio while EXECUTING when executingInvulnerable is false (default 0.80 = 80% reduction).")
+                .defineInRange("executingDamageReduction", 0.80, 0.0, 1.0);
         builder.pop();
 
         builder.comment("Combat Formulas & Balance").push("combat");
@@ -191,7 +238,7 @@ public final class ExecutionConfig {
                 .comment("Volume ratio scale in divisor term.")
                 .defineInRange("progressVolumeScale", 0.4, 0.0, 5.0);
         MIN_GRAPPLE_TICKS = builder
-                .comment("Minimum grapple duration in ticks before EXECUTING can trigger.")
+                .comment("Base minimum grapple duration in ticks before EXECUTING can trigger (scaled by weapon style).")
                 .defineInRange("minGrappleTicks", 38, 0, 200);
         BALANCE_BASE = builder
                 .comment("Base maximum balance threshold B_max.")
@@ -201,7 +248,7 @@ public final class ExecutionConfig {
                 .defineInRange("balanceHealthMultiplier", 2.5, 0.0, 20.0);
         ENEMY_BASE_DRIFT = builder
                 .comment("Base per-tick balance drift caused by enemy struggle.")
-                .defineInRange("enemyBaseDrift", 1.8, 0.1, 20.0);
+                .defineInRange("enemyBaseDrift", 1.85, 0.1, 20.0);
         PLAYER_CONTROL_FORCE = builder
                 .comment("Per-tick balance counter-force applied by initiator A/D input.")
                 .defineInRange("playerControlForce", 3.2, 0.1, 20.0);
@@ -214,30 +261,67 @@ public final class ExecutionConfig {
         ENEMY_DIR_WARNING_TICKS = builder
                 .comment("Ticks in advance to warn client before enemy switches struggle direction.")
                 .defineInRange("enemyDirWarningTicks", 5, 0, 40);
+
+        LETHAL_CAP_BASE = builder
+                .comment("Base target current-health threshold for instant lethal execution (trash-clear baseline).")
+                .defineInRange("lethalCapBase", 14.0, 0.0, 500.0);
+        LETHAL_CAP_ATTACK_SCALE = builder
+                .comment("Multiplier on initiator attack damage added to the instant lethal execution threshold.")
+                .defineInRange("lethalCapAttackScale", 2.8, 0.0, 50.0);
+        WOUND_DAMAGE_MULTIPLIER = builder
+                .comment("Direct damage multiplier applied on non-lethal heavy wound executions (no % max-HP scaling).")
+                .defineInRange("woundDamageMultiplier", 2.2, 0.5, 20.0);
+        WOUND_ARMOR_PENETRATION = builder
+                .comment("Base armor-penetration ratio for non-lethal heavy wound direct damage (0.50 = ignores 50% of armor mitigation).")
+                .defineInRange("woundArmorPenetration", 0.50, 0.0, 1.0);
+        WOUND_DEBUFF_TICKS = builder
+                .comment("Duration in ticks of Slowness/Weakness stagger inflicted by a heavy wound execution (default 80 = 4.0s).")
+                .defineInRange("woundDebuffTicks", 80, 0, 600);
+        DURABILITY_COST_SCALE = builder
+                .comment("Multiplier on weapon durability consumed upon landing an execution or heavy wound.")
+                .defineInRange("durabilityCostScale", 1.0, 0.0, 5.0);
+        builder.pop();
+
+        builder.comment("Katana Iai Charge & Right-Click Mikiri-Issen Counter").push("katana");
+        KATANA_CHARGE_TICKS = builder
+                .comment("In-place stealth iai charge duration in ticks for katana weapons before releasing flash strike (default 24 = 1.2s).")
+                .defineInRange("katanaChargeTicks", 24, 6, 120);
+        KATANA_PARRY_WINDOW_TICKS = builder
+                .comment("Active Mikiri-Issen counter window in ticks after pressing Katana Parry (default 6 = 0.30s).")
+                .defineInRange("katanaParryWindowTicks", 6, 2, 20);
+        KATANA_PARRY_FAIL_COOLDOWN_TICKS = builder
+                .comment("Long cooldown in ticks when a Katana Mikiri-Issen parry window expires without blocking a hit (default 120 = 6.0s).")
+                .defineInRange("katanaParryFailCooldownTicks", 120, 10, 1200);
+        KATANA_PARRY_SUCCESS_COOLDOWN_TICKS = builder
+                .comment("Cooldown in ticks after successfully landing a Katana Mikiri-Issen counter (default 60 = 3.0s).")
+                .defineInRange("katanaParrySuccessCooldownTicks", 60, 0, 1200);
+        KATANA_PARRY_FAIL_SLOW_TICKS = builder
+                .comment("Brief recovery slowness ticks after a whiffed Katana parry window (default 8 = 0.4s).")
+                .defineInRange("katanaParryFailSlowTicks", 8, 0, 60);
         builder.pop();
 
         builder.comment("Post-Execution Rewards (Survival & Disengagement)").push("rewards");
         REWARD_HEAL_MAX_HEALTH_RATIO = builder
-                .comment("Fraction of initiator max health healed on successful execution kill (default 0.20 = 20%).")
-                .defineInRange("rewardHealMaxHealthRatio", 0.20, 0.0, 1.0);
+                .comment("Fraction of initiator max health healed on successful lethal execution kill (default 0.10 = 10%).")
+                .defineInRange("rewardHealMaxHealthRatio", 0.10, 0.0, 1.0);
         REWARD_OVERFLOW_TO_SHIELD = builder
-                .comment("Convert overflow healing above max health into temporary Absorption shield.")
-                .define("rewardOverflowToShield", true);
+                .comment("Convert overflow healing above max health into temporary Absorption shield (default false for tighter balance).")
+                .define("rewardOverflowToShield", false);
         REWARD_SHIELD_MAX_HEALTH_RATIO = builder
                 .comment("Maximum temporary Absorption shield from overflow heal, as a fraction of max health.")
-                .defineInRange("rewardShieldMaxHealthRatio", 0.20, 0.0, 1.0);
+                .defineInRange("rewardShieldMaxHealthRatio", 0.12, 0.0, 1.0);
         REWARD_SHIELD_DURATION_TICKS = builder
-                .comment("Duration in ticks of the temporary Absorption shield (default 100 = 5.0s).")
-                .defineInRange("rewardShieldDurationTicks", 100, 0, 1200);
+                .comment("Duration in ticks of the temporary Absorption shield (default 60 = 3.0s).")
+                .defineInRange("rewardShieldDurationTicks", 60, 0, 1200);
         REWARD_RESISTANCE_DURATION_TICKS = builder
-                .comment("Duration in ticks of Resistance I after a successful execution kill (default 60 = 3.0s).")
-                .defineInRange("rewardResistanceDurationTicks", 60, 0, 1200);
+                .comment("Duration in ticks of Resistance I after a successful execution kill (default 40 = 2.0s).")
+                .defineInRange("rewardResistanceDurationTicks", 40, 0, 1200);
         REWARD_SPEED_DURATION_TICKS = builder
-                .comment("Duration in ticks of Speed I after a successful execution kill (default 60 = 3.0s).")
-                .defineInRange("rewardSpeedDurationTicks", 60, 0, 1200);
+                .comment("Duration in ticks of Speed I after a successful execution kill (default 50 = 2.5s).")
+                .defineInRange("rewardSpeedDurationTicks", 50, 0, 1200);
         REWARD_FOOD_REFUND = builder
-                .comment("Food level refunded on successful execution kill (default 2).")
-                .defineInRange("rewardFoodRefund", 2, 0, 20);
+                .comment("Food level refunded on successful execution kill (default 0 so food cost remains a real resource limiter).")
+                .defineInRange("rewardFoodRefund", 0, 0, 20);
         builder.pop();
 
         SPEC = builder.build();

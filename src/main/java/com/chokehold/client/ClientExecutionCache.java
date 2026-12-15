@@ -32,7 +32,9 @@ public final class ClientExecutionCache {
             boolean weaponExecute,
             int hitTick,
             ExecutionStyle executionStyle,
-            int variantSeed
+            int variantSeed,
+            boolean woundOnly,
+            boolean inPlaceCharge
     ) {
         public float balanceRatio() {
             if (maxBalance <= 0.0f) {
@@ -73,7 +75,9 @@ public final class ClientExecutionCache {
                 pkt.isWeaponExecute(),
                 pkt.hitTick(),
                 pkt.getExecutionStyle(),
-                pkt.getVariantSeed()
+                pkt.getVariantSeed(),
+                pkt.isWoundOnly(),
+                pkt.isInPlaceCharge()
         );
 
         if (!pkt.isActive() || pkt.getState() == ExecutionState.IDLE) {

@@ -1,10 +1,11 @@
 package com.chokehold.common.math;
 
+import com.chokehold.common.state.ExecutionStyle;
 import com.chokehold.config.ExecutionConfig;
 
 /**
  * Pure mathematical formulas for trigger range, dash kinematics, grapple progress,
- * debuff scaling, and balance struggle mechanics.
+ * lethal threshold, direct-damage armor-piercing heavy wound, and balance struggle mechanics.
  */
 public final class ExecutionFormula {
 
@@ -22,17 +23,91 @@ public final class ExecutionFormula {
     }
 
     public static double maxHorizontalRange(double currentSpeed) {
-        return maxHorizontalRange(
-                currentSpeed,
-                ExecutionConfig.BASE_HORIZONTAL_RANGE.get(),
-                ExecutionConfig.MIN_HORIZONTAL_RANGE.get(),
-                ExecutionConfig.MAX_HORIZONTAL_RANGE.get()
-        );
+        return maxHorizontalRange(currentSpeed, ExecutionStyle.SWORD);
+    }
+
+    public static double maxHorizontalRange(double currentSpeed, ExecutionStyle style) {
+        ExecutionStyle safeStyle = style != null ? style : ExecutionStyle.SWORD;
+        double base = ExecutionConfig.BASE_HORIZONTAL_RANGE.get() + safeStyle.getRangeBonus();
+        double min = Math.max(1.5, ExecutionConfig.MIN_HORIZONTAL_RANGE.get() + safeStyle.getRangeBonus() * 0.5);
+        double max = ExecutionConfig.MAX_HORIZONTAL_RANGE.get() + Math.max(0.0, safeStyle.getRangeBonus());
+        return maxHorizontalRange(currentSpeed, base, min, max);
     }
 
     public static double maxHorizontalRange(double currentSpeed, double baseRange, double minRange, double maxRange) {
         double scaled = baseRange * (currentSpeed / BASE_PLAYER_SPEED);
         return clamp(scaled, minRange, maxRange);
+    }
+
+    public static int computeEffectiveMinGrappleTicks(ExecutionStyle style) {
+        ExecutionStyle safeStyle = style != null ? style : ExecutionStyle.SWORD;
+        int base = ExecutionConfig.MIN_GRAPPLE_TICKS.get();
+        return Math.max(10, (int) Math.round(base / Math.max(0.4, safeStyle.getGrappleSpeedMultiplier())));
+    }
+
+    /**
+     * Computes the maximum target current-HP threshold eligible for instant lethal execution
+     * (tuned for trash-clearing; elites above this threshold receive a heavy wound instead).
+     */
+    public static double computeLethalCap(double playerAttack, ExecutionStyle style) {
+        return computeLethalCap(
+                playerAttack,
+                style,
+                ExecutionConfig.LETHAL_CAP_BASE.get(),
+                ExecutionConfig.LETHAL_CAP_ATTACK_SCALE.get()
+        );
+    }
+
+    public static double computeLethalCap(
+            double playerAttack,
+            ExecutionStyle style,
+            double baseCap,
+            double attackScale
+    ) {
+        ExecutionStyle safeStyle = style != null ? style : ExecutionStyle.SWORD;
+        double raw = Math.max(0.0, baseCap) + Math.max(1.0, playerAttack) * Math.max(0.0, attackScale);
+        return Math.max(4.0, raw * safeStyle.getLethalMultiplier());
+    }
+
+    /**
+     * Computes direct-damage heavy wound output using attack multiplier + partial armor penetration
+     * (strictly no % max-HP scaling).
+     */
+    public static float computeWoundDamage(
+            double playerAttack,
+            ExecutionStyle style,
+            double targetArmor,
+            double targetToughness
+    ) {
+        return computeWoundDamage(
+                playerAttack,
+                style,
+                targetArmor,
+                targetToughness,
+                ExecutionConfig.WOUND_DAMAGE_MULTIPLIER.get(),
+                ExecutionConfig.WOUND_ARMOR_PENETRATION.get()
+        );
+    }
+
+    public static float computeWoundDamage(
+            double playerAttack,
+            ExecutionStyle style,
+            double targetArmor,
+            double targetToughness,
+            double baseMultiplier,
+            double baseArmorPen
+    ) {
+        ExecutionStyle safeStyle = style != null ? style : ExecutionStyle.SWORD;
+        double rawDamage = Math.max(1.0, playerAttack) * Math.max(0.5, baseMultiplier) * safeStyle.getWoundMultiplier();
+        double armorPen = clamp(baseArmorPen + safeStyle.getArmorPenBonus(), 0.0, 0.90);
+
+        // Vanilla armor mitigation formula reduced by armorPen
+        double effectiveArmor = Math.max(0.0, targetArmor) * (1.0 - armorPen);
+        double effectiveToughness = Math.max(0.0, targetToughness) * (1.0 - armorPen);
+        double defensePoints = Math.max(effectiveArmor / 5.0, effectiveArmor - (4.0 * rawDamage) / (effectiveToughness + 8.0));
+        double mitigation = clamp(defensePoints, 0.0, 20.0) / 25.0;
+        double postArmor = rawDamage * (1.0 - mitigation);
+        return (float) Math.max(2.0, postArmor);
     }
 
     public static boolean isValidHeightRatio(double playerHeight, double targetHeight) {
@@ -214,11 +289,26 @@ public final class ExecutionFormula {
             double volumeRatio,
             int stacks
     ) {
+        return computeEnemyDriftPerTick(enemyDir, baseDrift, attackRatio, volumeRatio, stacks, 0.0, 1.0);
+    }
+
+    public static double computeEnemyDriftPerTick(
+            int enemyDir,
+            double baseDrift,
+            double attackRatio,
+            double volumeRatio,
+            int stacks,
+            double targetArmor,
+            double targetHpRatio
+    ) {
         if (enemyDir == 0) {
             return 0.0;
         }
         double stackFactor = Math.max(0.65, 1.0 - Math.max(0, stacks) * 0.0175);
-        return enemyDir * baseDrift * (0.45 + 0.65 * attackRatio) * (0.6 + 0.4 * volumeRatio) * stackFactor;
+        double armorFactor = 1.0 + clamp(targetArmor, 0.0, 24.0) * 0.012;
+        double hpFactor = 0.85 + 0.25 * clamp(targetHpRatio, 0.0, 1.0);
+        return enemyDir * baseDrift * (0.45 + 0.65 * attackRatio) * (0.6 + 0.4 * volumeRatio)
+                * stackFactor * armorFactor * hpFactor;
     }
 
     public static boolean isWithinRearBlindSpot(
@@ -235,7 +325,6 @@ public final class ExecutionFormula {
         }
         double lookLen = Math.sqrt(lookLenSq);
         double dirLen = Math.sqrt(dirLenSq);
-        // Rear direction is the opposite of target's horizontal look vector
         double rearX = -targetLookX / lookLen;
         double rearZ = -targetLookZ / lookLen;
         double dirX = toInitiatorX / dirLen;

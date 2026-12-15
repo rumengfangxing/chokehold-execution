@@ -10,7 +10,7 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
 public final class NetworkHandler {
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "2";
 
     public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(ChokeholdMod.MOD_ID, "main"),
@@ -36,6 +36,12 @@ public final class NetworkHandler {
                 .encoder(C2SGrappleInputPacket::encode)
                 .decoder(C2SGrappleInputPacket::decode)
                 .consumerMainThread(C2SGrappleInputPacket::handle)
+                .add();
+
+        CHANNEL.messageBuilder(C2SKatanaParryPacket.class, nextId(), NetworkDirection.PLAY_TO_SERVER)
+                .encoder(C2SKatanaParryPacket::encode)
+                .decoder(C2SKatanaParryPacket::decode)
+                .consumerMainThread(C2SKatanaParryPacket::handle)
                 .add();
 
         CHANNEL.messageBuilder(S2CSyncSessionPacket.class, nextId(), NetworkDirection.PLAY_TO_CLIENT)
