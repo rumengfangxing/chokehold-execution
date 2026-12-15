@@ -65,7 +65,7 @@ public final class ExecutionAnimationHandler {
         }
 
         if (session.state() == ExecutionState.EXECUTING) {
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
             if (clip != null) {
                 float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
                 float blend = Mth.clamp(animTicks / TRANSITION_BLEND_TICKS, 0.0f, 1.0f);
@@ -377,7 +377,7 @@ public final class ExecutionAnimationHandler {
             head.yRot = struggle * 0.75f;
             head.zRot = struggle * 0.25f;
         } else if (session.state() == ExecutionState.EXECUTING) {
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
             if (clip != null) {
                 float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
                 PoseTransform tf = clip.sampleTargetBone("head", clipTick);

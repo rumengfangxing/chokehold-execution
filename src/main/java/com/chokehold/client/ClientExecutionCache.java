@@ -31,7 +31,8 @@ public final class ClientExecutionCache {
             int enemyDirSwitchCountdown,
             boolean weaponExecute,
             int hitTick,
-            ExecutionStyle executionStyle
+            ExecutionStyle executionStyle,
+            int variantSeed
     ) {
         public float balanceRatio() {
             if (maxBalance <= 0.0f) {
@@ -71,7 +72,8 @@ public final class ClientExecutionCache {
                 pkt.getEnemyDirSwitchCountdown(),
                 pkt.isWeaponExecute(),
                 pkt.hitTick(),
-                pkt.getExecutionStyle()
+                pkt.getExecutionStyle(),
+                pkt.getVariantSeed()
         );
 
         if (!pkt.isActive() || pkt.getState() == ExecutionState.IDLE) {

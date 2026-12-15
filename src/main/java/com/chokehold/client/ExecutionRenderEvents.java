@@ -62,7 +62,7 @@ public final class ExecutionRenderEvents {
                 PUSHED_STACK.get().push(Boolean.FALSE);
                 return;
             }
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
             if (clip == null) {
                 PUSHED_STACK.get().push(Boolean.FALSE);
                 return;
@@ -93,7 +93,7 @@ public final class ExecutionRenderEvents {
         entity.yHeadRotO = yaw;
 
         if (session.state() == ExecutionState.EXECUTING) {
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
             if (clip != null) {
                 float partialTick = event.getPartialTick();
                 float hitTick = Math.max(1, session.hitTick());

@@ -141,7 +141,7 @@ public final class ExecutionVfxRenderer {
                 LAST_DISPATCHED_CLIP_TICK.remove(key);
                 continue;
             }
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
             if (clip == null || clip.getEvents().isEmpty()) {
                 continue;
             }

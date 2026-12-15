@@ -46,6 +46,7 @@ public class ExecutionSession {
 
     private boolean weaponExecute;
     private ExecutionStyle executionStyle = ExecutionStyle.UNARMED;
+    private int variantSeed = 0;
     private boolean lethalSettled;
     private int lastStrainSoundTick = -100;
 
@@ -250,6 +251,14 @@ public class ExecutionSession {
         this.weaponExecute = this.executionStyle.isWeapon();
     }
 
+    public int getVariantSeed() {
+        return variantSeed;
+    }
+
+    public void setVariantSeed(int variantSeed) {
+        this.variantSeed = variantSeed;
+    }
+
     public boolean isLethalSettled() {
         return lethalSettled;
     }
@@ -394,7 +403,8 @@ public class ExecutionSession {
                 enemyDirSwitchCountdown,
                 weaponExecute,
                 hitTick,
-                executionStyle
+                executionStyle,
+                variantSeed
         );
     }
 }

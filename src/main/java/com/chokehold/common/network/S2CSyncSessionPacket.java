@@ -29,6 +29,7 @@ public class S2CSyncSessionPacket {
     private final boolean weaponExecute;
     private final int hitTick;
     private final ExecutionStyle executionStyle;
+    private final int variantSeed;
 
     public S2CSyncSessionPacket(
             boolean active,
@@ -70,6 +71,30 @@ public class S2CSyncSessionPacket {
             int hitTick,
             ExecutionStyle executionStyle
     ) {
+        this(active, initiatorId, targetId, state, stateTicks, maxStateTicks, progress, balance, maxBalance,
+                debuffStacks, enemyDir, pendingEnemyDir, enemyDirSwitchCountdown, weaponExecute, hitTick,
+                executionStyle, 0);
+    }
+
+    public S2CSyncSessionPacket(
+            boolean active,
+            int initiatorId,
+            int targetId,
+            ExecutionState state,
+            int stateTicks,
+            int maxStateTicks,
+            float progress,
+            float balance,
+            float maxBalance,
+            int debuffStacks,
+            int enemyDir,
+            int pendingEnemyDir,
+            int enemyDirSwitchCountdown,
+            boolean weaponExecute,
+            int hitTick,
+            ExecutionStyle executionStyle,
+            int variantSeed
+    ) {
         this.active = active;
         this.initiatorId = initiatorId;
         this.targetId = targetId;
@@ -86,6 +111,7 @@ public class S2CSyncSessionPacket {
         this.weaponExecute = weaponExecute;
         this.hitTick = hitTick;
         this.executionStyle = executionStyle != null ? executionStyle : (weaponExecute ? ExecutionStyle.SWORD : ExecutionStyle.UNARMED);
+        this.variantSeed = variantSeed;
     }
 
     public static S2CSyncSessionPacket inactive(int initiatorId, int targetId) {
@@ -159,6 +185,10 @@ public class S2CSyncSessionPacket {
         return executionStyle;
     }
 
+    public int getVariantSeed() {
+        return variantSeed;
+    }
+
     public static void setHandler(Consumer<S2CSyncSessionPacket> clientHandler) {
         handler = clientHandler != null ? clientHandler : pkt -> {};
     }
@@ -180,6 +210,7 @@ public class S2CSyncSessionPacket {
         buf.writeBoolean(pkt.weaponExecute);
         buf.writeVarInt(pkt.hitTick);
         buf.writeEnum(pkt.executionStyle);
+        buf.writeVarInt(pkt.variantSeed);
     }
 
     public static S2CSyncSessionPacket decode(FriendlyByteBuf buf) {
@@ -199,7 +230,8 @@ public class S2CSyncSessionPacket {
                 buf.readVarInt(),
                 buf.readBoolean(),
                 buf.readVarInt(),
-                buf.readEnum(ExecutionStyle.class)
+                buf.readEnum(ExecutionStyle.class),
+                buf.readVarInt()
         );
     }
 

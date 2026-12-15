@@ -8,25 +8,54 @@ import org.junit.jupiter.api.Test;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class ExecutionAnimationPipelineTest {
     private static final Gson GSON = new Gson();
 
+    private static final List<String> ALL_CLIP_IDS = List.of(
+            "unarmed_neck_snap",
+            "unarmed_choke_slam",
+            "unarmed_elbow_crush",
+            "sword_execute",
+            "sword_back_impale",
+            "sword_throat_draw",
+            "dagger_execute",
+            "dagger_triple_flurry",
+            "dagger_kidney_drop",
+            "heavy_execute",
+            "heavy_gut_hook",
+            "heavy_executioner_drop",
+            "polearm_execute",
+            "polearm_sweep_skew",
+            "polearm_hook_slash"
+    );
+
     @Test
     void allExecutionClipsParseAndSampleCleanly() throws Exception {
+        Map<ExecutionStyle, Integer> counts = new EnumMap<>(ExecutionStyle.class);
         for (ExecutionStyle style : ExecutionStyle.values()) {
-            String path = "/assets/chokehold_execution/animations/" + style.getClipId() + ".json";
+            counts.put(style, 0);
+        }
+
+        for (String clipId : ALL_CLIP_IDS) {
+            String path = "/assets/chokehold_execution/animations/" + clipId + ".json";
             try (InputStream in = getClass().getResourceAsStream(path)) {
                 assertNotNull(in, "Missing clip resource: " + path);
                 JsonObject json = GSON.fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), JsonObject.class);
-                ExecutionClip clip = ExecutionClip.fromJson(style.getClipId(), json);
+                ExecutionClip clip = ExecutionClip.fromJson(clipId, json);
 
-                assertEquals(style.getClipId(), clip.getId());
+                assertEquals(clipId, clip.getId());
+                assertNotNull(clip.getStyle());
+                counts.merge(clip.getStyle(), 1, Integer::sum);
+
                 assertTrue(clip.getDurationTicks() >= 20.0f);
                 assertTrue(clip.getHitTick() > 0.0f && clip.getHitTick() < clip.getDurationTicks());
-                assertFalse(clip.getEvents().isEmpty(), "Expected timed VFX events in " + style.getClipId());
+                assertFalse(clip.getEvents().isEmpty(), "Expected timed VFX events in " + clipId);
 
                 for (float t = 0.0f; t <= clip.getDurationTicks(); t += 3.0f) {
                     PoseTransform iBody = clip.sampleInitiatorBone("body", t);
@@ -42,6 +71,10 @@ class ExecutionAnimationPipelineTest {
                     assertFalse(Float.isNaN(clip.sampleCamera(t).fovOffset()));
                 }
             }
+        }
+
+        for (ExecutionStyle style : ExecutionStyle.values()) {
+            assertEquals(3, counts.get(style), "Expected 3 variants for style " + style);
         }
     }
 

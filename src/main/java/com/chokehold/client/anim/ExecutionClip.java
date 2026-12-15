@@ -1,5 +1,6 @@
 package com.chokehold.client.anim;
 
+import com.chokehold.common.state.ExecutionStyle;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -50,6 +51,7 @@ public final class ExecutionClip {
     }
 
     private final String id;
+    private final ExecutionStyle style;
     private final float durationTicks;
     private final float hitTick;
     private final Map<String, List<TransformKeyframe>> initiatorBones;
@@ -62,6 +64,7 @@ public final class ExecutionClip {
 
     public ExecutionClip(
             String id,
+            ExecutionStyle style,
             float durationTicks,
             float hitTick,
             Map<String, List<TransformKeyframe>> initiatorBones,
@@ -73,6 +76,7 @@ public final class ExecutionClip {
             List<ClipEvent> events
     ) {
         this.id = id;
+        this.style = style != null ? style : inferStyleFromId(id);
         this.durationTicks = Math.max(1.0f, durationTicks);
         this.hitTick = Math.max(1.0f, hitTick);
         this.initiatorBones = initiatorBones;
@@ -86,6 +90,10 @@ public final class ExecutionClip {
 
     public String getId() {
         return id;
+    }
+
+    public ExecutionStyle getStyle() {
+        return style;
     }
 
     public float getDurationTicks() {
@@ -192,6 +200,9 @@ public final class ExecutionClip {
 
     public static ExecutionClip fromJson(String fallbackId, JsonObject root) {
         String id = root.has("id") ? root.get("id").getAsString() : fallbackId;
+        ExecutionStyle style = root.has("style")
+                ? parseStyle(root.get("style").getAsString(), id)
+                : inferStyleFromId(id);
         float duration = root.has("durationTicks") ? root.get("durationTicks").getAsFloat() : 30.0f;
         float hitTick = root.has("hitTick") ? root.get("hitTick").getAsFloat() : 18.0f;
 
@@ -204,7 +215,7 @@ public final class ExecutionClip {
         List<ClipEvent> events = parseEvents(root.getAsJsonArray("events"));
 
         return new ExecutionClip(
-                id, duration, hitTick,
+                id, style, duration, hitTick,
                 initiatorBones, initiatorRoot,
                 targetBones, targetRoot,
                 nonHumanoid, camera, events
@@ -292,6 +303,28 @@ public final class ExecutionClip {
         }
         list.sort(Comparator.comparingDouble(ClipEvent::tick));
         return list;
+    }
+
+    private static ExecutionStyle parseStyle(String raw, String id) {
+        if (raw != null && !raw.isBlank()) {
+            try {
+                return ExecutionStyle.valueOf(raw.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        return inferStyleFromId(id);
+    }
+
+    public static ExecutionStyle inferStyleFromId(String id) {
+        if (id == null) {
+            return ExecutionStyle.UNARMED;
+        }
+        String low = id.toLowerCase(java.util.Locale.ROOT);
+        if (low.startsWith("sword")) return ExecutionStyle.SWORD;
+        if (low.startsWith("dagger")) return ExecutionStyle.DAGGER;
+        if (low.startsWith("heavy")) return ExecutionStyle.HEAVY;
+        if (low.startsWith("polearm")) return ExecutionStyle.POLEARM;
+        return ExecutionStyle.UNARMED;
     }
 
     private static float getFloat(JsonObject o, String key, float fallback) {

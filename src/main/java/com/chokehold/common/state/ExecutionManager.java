@@ -58,6 +58,7 @@ public final class ExecutionManager {
     private final Map<UUID, ExecutionSession> sessionsByInitiator = new ConcurrentHashMap<>();
     private final Map<UUID, ExecutionSession> sessionsByTarget = new ConcurrentHashMap<>();
     private final Map<UUID, Integer> cooldowns = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> lastVariantByPlayer = new ConcurrentHashMap<>();
     private final Random random = new Random();
 
     private ExecutionManager() {
@@ -464,6 +465,10 @@ public final class ExecutionManager {
     private void enterExecuting(ServerPlayer initiator, LivingEntity target, ExecutionSession session) {
         ExecutionStyle style = BetterCombatCompat.resolveStyle(initiator);
         session.setExecutionStyle(style);
+        int prev = lastVariantByPlayer.getOrDefault(initiator.getUUID(), random.nextInt(12));
+        int nextVariant = prev + 1 + random.nextInt(2);
+        lastVariantByPlayer.put(initiator.getUUID(), nextVariant);
+        session.setVariantSeed(nextVariant);
         session.setLethalSettled(false);
         session.setProgress(1.0F);
         session.setState(ExecutionState.EXECUTING, ExecutionConfig.EXECUTING_DURATION_TICKS.get());
@@ -612,6 +617,7 @@ public final class ExecutionManager {
         sessionsByInitiator.clear();
         sessionsByTarget.clear();
         cooldowns.clear();
+        lastVariantByPlayer.clear();
         ExecutionDebuffHandler.clearAll();
     }
 

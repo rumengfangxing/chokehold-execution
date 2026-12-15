@@ -174,7 +174,7 @@ public final class ExecutionCameraController {
             return base;
         }
         if (state == ExecutionState.EXECUTING && session != null) {
-            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
             if (clip != null) {
                 float hitTick = Math.max(1, session.hitTick());
                 float animTicks = ClientExecutionCache.isHitstopActive()
@@ -218,7 +218,7 @@ public final class ExecutionCameraController {
                 // Sample per-style dynamic camera choreography during EXECUTING
                 ExecutionClip.CameraSample clipCam = ExecutionClip.CameraSample.ZERO;
                 if (session.state() == ExecutionState.EXECUTING) {
-                    ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle());
+                    ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed());
                     if (clip != null) {
                         float hitTick = Math.max(1, session.hitTick());
                         float animTicks = ClientExecutionCache.isHitstopActive()
