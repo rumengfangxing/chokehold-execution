@@ -40,6 +40,8 @@ public final class BetterCombatCompat {
     @Nullable
     private static Method categoryMethod;
     @Nullable
+    private static Method poseMethod;
+    @Nullable
     private static Method isTwoHandedMethod;
 
     private BetterCombatCompat() {
@@ -60,7 +62,12 @@ public final class BetterCombatCompat {
             }
             try {
                 if (ModList.get() != null && ModList.get().isLoaded(BETTER_COMBAT_MOD_ID)) {
-                    Class<?> registryClass = Class.forName("net.bettercombat.api.WeaponRegistry");
+                    Class<?> registryClass;
+                    try {
+                        registryClass = Class.forName("net.bettercombat.logic.WeaponRegistry");
+                    } catch (ClassNotFoundException fallback) {
+                        registryClass = Class.forName("net.bettercombat.api.WeaponRegistry");
+                    }
                     Class<?> attrClass = Class.forName("net.bettercombat.api.WeaponAttributes");
                     getAttributesMethod = registryClass.getMethod("getAttributes", ItemStack.class);
                     try {
@@ -69,16 +76,21 @@ public final class BetterCombatCompat {
                         categoryMethod = null;
                     }
                     try {
+                        poseMethod = attrClass.getMethod("pose");
+                    } catch (NoSuchMethodException ignored) {
+                        poseMethod = null;
+                    }
+                    try {
                         isTwoHandedMethod = attrClass.getMethod("isTwoHanded");
                     } catch (NoSuchMethodException ignored) {
                         isTwoHandedMethod = null;
                     }
                     loaded = true;
-                    ChokeholdMod.LOGGER.info("Better Combat detected: soft weapon-style execution bridge enabled.");
+                    ChokeholdMod.LOGGER.info("Better Combat detected ({}): soft weapon-style execution bridge enabled.", registryClass.getName());
                 }
             } catch (Throwable t) {
                 loaded = false;
-                ChokeholdMod.LOGGER.debug("Better Combat soft bridge unavailable: {}", t.toString());
+                ChokeholdMod.LOGGER.warn("Better Combat detected but soft bridge failed to initialize: {}", t.toString());
             }
             initialized = true;
         }
@@ -113,9 +125,11 @@ public final class BetterCombatCompat {
                 Object attrs = getAttributesMethod.invoke(null, mainHand);
                 if (attrs != null) {
                     String category = categoryMethod != null ? asString(categoryMethod.invoke(attrs)) : "";
+                    String pose = poseMethod != null ? asString(poseMethod.invoke(attrs)) : "";
                     boolean twoHanded = isTwoHandedMethod != null && Boolean.TRUE.equals(isTwoHandedMethod.invoke(attrs));
 
-                    ExecutionStyle mapped = mapCategory(category, twoHanded);
+                    String combinedHint = (category + " " + pose).trim();
+                    ExecutionStyle mapped = mapCategory(combinedHint, twoHanded);
                     if (mapped == ExecutionStyle.KATANA) {
                         return ExecutionStyle.KATANA;
                     }
