@@ -76,7 +76,7 @@ class ExecutionManagerTest {
     @Test
     void syncSessionPacketRoundTripsHitTickAndFlags() {
         ExecutionSession session = createSession();
-        session.setStyle(ExecutionStyle.KATANA);
+        session.setExecutionStyle(ExecutionStyle.KATANA);
         session.setWoundOnly(true);
         session.setInPlaceCharge(true);
         session.setState(ExecutionState.EXECUTING, 26);
@@ -88,7 +88,7 @@ class ExecutionManagerTest {
 
         assertTrue(decoded.isActive());
         assertEquals(ExecutionState.EXECUTING, decoded.getState());
-        assertEquals(ExecutionStyle.KATANA, decoded.getStyle());
+        assertEquals(ExecutionStyle.KATANA, decoded.getExecutionStyle());
         assertEquals(18, decoded.hitTick());
         assertTrue(decoded.isWoundOnly());
         assertTrue(decoded.isInPlaceCharge());

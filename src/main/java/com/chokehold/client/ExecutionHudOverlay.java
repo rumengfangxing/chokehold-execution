@@ -43,6 +43,14 @@ public class ExecutionHudOverlay implements IGuiOverlay {
     private static long lastFrameNanos = 0L;
     private static int lastPreviewTargetId = -1;
 
+    public static void reset() {
+        letterboxFade = 0.0f;
+        previewFade = 0.0f;
+        smoothedBalance = 0.0f;
+        lastPreviewTargetId = -1;
+        lastFrameNanos = 0L;
+    }
+
     public static void reloadResourceFlags(ResourceManager resourceManager) {
         hasGrappleHudTex = resourceManager.getResource(GRAPPLE_HUD_TEX).isPresent();
         hasGrappleVignetteTex = resourceManager.getResource(GRAPPLE_VIGNETTE_TEX).isPresent();
@@ -61,7 +69,8 @@ public class ExecutionHudOverlay implements IGuiOverlay {
         lastFrameNanos = now;
 
         ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getLocalSession();
-        boolean inCinematic = session != null && session.active()
+        boolean unawareChargeTarget = ClientExecutionCache.isLocalPlayerUnawareChargeTarget();
+        boolean inCinematic = !unawareChargeTarget && session != null && session.active()
                 && (session.state() == ExecutionState.GRAPPLING || session.state() == ExecutionState.EXECUTING);
 
         // Smooth top/bottom cinematic letterbox bars
@@ -81,13 +90,19 @@ public class ExecutionHudOverlay implements IGuiOverlay {
             renderImpactFlash(guiGraphics, partialTick, screenWidth, screenHeight, flashTicks);
         }
 
-        if (session == null || !session.active() || session.state() == ExecutionState.IDLE) {
+        if (unawareChargeTarget || session == null || !session.active() || session.state() == ExecutionState.IDLE) {
             smoothedBalance = 0.0f;
             renderExecutePreview(mc, guiGraphics, partialTick, dt, screenWidth, screenHeight);
+            renderKatanaParryIndicator(mc, guiGraphics, screenWidth, screenHeight);
             return;
         }
         previewFade = 0.0f;
         if (session.state() != ExecutionState.GRAPPLING) {
+            return;
+        }
+
+        if (session.inPlaceCharge()) {
+            renderKatanaIaiChargeBar(mc, guiGraphics, screenWidth, screenHeight, session);
             return;
         }
 
@@ -96,6 +111,52 @@ public class ExecutionHudOverlay implements IGuiOverlay {
 
         renderVignette(mc, guiGraphics, screenWidth, screenHeight, session);
         renderGrappleBars(mc, guiGraphics, screenWidth, screenHeight, session);
+    }
+
+    private static void renderKatanaIaiChargeBar(
+            Minecraft mc,
+            GuiGraphics guiGraphics,
+            int screenWidth,
+            int screenHeight,
+            ClientExecutionCache.SessionSnapshot session
+    ) {
+        int barW = 148;
+        int barH = 5;
+        int x = (screenWidth - barW) / 2;
+        int y = (int) (screenHeight * 0.72f);
+        float progress = Mth.clamp(session.progress(), 0.0f, 1.0f);
+
+        guiGraphics.fill(x - 2, y - 2, x + barW + 2, y + barH + 2, 0xCC0A0D12);
+        guiGraphics.fill(x, y, x + barW, y + barH, 0xFF1A202C);
+        int fillW = Math.round(barW * progress);
+        int fillColor = progress >= 0.85f ? 0xFFF2F7FF : 0xFFA6C8E8;
+        guiGraphics.fill(x, y, x + fillW, y + barH, fillColor);
+
+        Component hint = Component.translatable("hud.chokehold_execution.iai_charge_hint");
+        int hintW = mc.font.width(hint);
+        guiGraphics.drawString(mc.font, hint, (screenWidth - hintW) / 2, y + 10, 0xFFDCE6F2, true);
+    }
+
+    private static void renderKatanaParryIndicator(Minecraft mc, GuiGraphics guiGraphics, int screenWidth, int screenHeight) {
+        int win = ClientExecutionCache.getKatanaParryWindowTicks();
+        int cd = ClientExecutionCache.getKatanaParryCooldownTicks();
+        if (win <= 0 && cd <= 0) {
+            return;
+        }
+        int cx = screenWidth / 2;
+        int y = screenHeight / 2 + 16;
+        if (win > 0) {
+            float ratio = win / (float) Math.max(1, ClientExecutionCache.getKatanaParryMaxWindowTicks());
+            int w = 52;
+            int x = cx - w / 2;
+            guiGraphics.fill(x - 1, y - 1, x + w + 1, y + 4, 0xCC080B10);
+            guiGraphics.fill(x, y, x + Math.round(w * ratio), y + 3, 0xFFE8F4FF);
+            Component label = Component.translatable("hud.chokehold_execution.parry_ready");
+            guiGraphics.drawString(mc.font, label, cx - mc.font.width(label) / 2, y + 6, 0xFFE8F4FF, true);
+        } else {
+            Component label = Component.translatable("hud.chokehold_execution.parry_cooldown", cd / 20.0f);
+            guiGraphics.drawString(mc.font, label, cx - mc.font.width(label) / 2, y, 0xFFB8A28A, true);
+        }
     }
 
     private static void renderLetterbox(GuiGraphics guiGraphics, int screenWidth, int screenHeight, float eased) {

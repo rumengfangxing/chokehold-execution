@@ -6,7 +6,6 @@ import com.chokehold.config.ExecutionClientConfig;
 import com.chokehold.config.ExecutionConfig;
 import com.mojang.logging.LogUtils;
 import net.minecraftforge.eventbus.api.IEventBus;
-import net.minecraftforge.fml.ModLoadingContext;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
@@ -18,12 +17,12 @@ public class ChokeholdMod {
     public static final String MOD_ID = "chokehold_execution";
     public static final Logger LOGGER = LogUtils.getLogger();
 
-    public ChokeholdMod() {
-        IEventBus modEventBus = FMLJavaModLoadingContext.get().getModEventBus();
+    public ChokeholdMod(FMLJavaModLoadingContext context) {
+        IEventBus modEventBus = context.getModEventBus();
 
         ExecutionSounds.register(modEventBus);
-        ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, ExecutionConfig.SPEC);
-        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, ExecutionClientConfig.SPEC);
+        context.registerConfig(ModConfig.Type.COMMON, ExecutionConfig.SPEC);
+        context.registerConfig(ModConfig.Type.CLIENT, ExecutionClientConfig.SPEC);
 
         modEventBus.addListener(this::commonSetup);
     }

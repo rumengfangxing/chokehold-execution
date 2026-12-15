@@ -1,8 +1,6 @@
 {
   "key.categories.chokehold_execution": "处决",
   "key.chokehold_execution.execute": "发动处决 / 锁喉",
-  "hud.chokehold_execution.weakness": "虚弱 ×%s",
-  "hud.chokehold_execution.release_hint": "[ALT] 松手",
   "hud.chokehold_execution.grapple_hint": "虚弱 ×%s   [ALT] 松手",
   "hud.chokehold_execution.execute_prompt": "处决",
   "hud.chokehold_execution.fail_food": "饱食度不足，无法发动处决",
@@ -15,5 +13,8 @@
   "subtitles.chokehold_execution.grapple_break": "挣脱角力",
   "subtitles.chokehold_execution.neck_snap": "折断脖颈",
   "subtitles.chokehold_execution.weapon_execute": "武器处决",
-  "key.chokehold_execution.katana_parry": "武士刀见切一闪"
+  "key.chokehold_execution.katana_parry": "武士刀见切一闪",
+  "hud.chokehold_execution.iai_charge_hint": "[居合] 凝神蓄力  |  [ALT] 后撤取消",
+  "hud.chokehold_execution.parry_ready": "见切架势",
+  "hud.chokehold_execution.parry_cooldown": "见切冷却: %.1fs"
 }

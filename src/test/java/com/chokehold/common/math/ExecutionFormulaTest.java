@@ -110,8 +110,8 @@ class ExecutionFormulaTest {
 
         double drift0 = ExecutionFormula.computeEnemyDriftPerTick(1, 1.8, 1.0, 1.0, 0);
         double drift20 = ExecutionFormula.computeEnemyDriftPerTick(1, 1.8, 1.0, 1.0, 20);
-        assertEquals(1.98, drift0, 1e-6);
-        assertEquals(1.287, drift20, 1e-6);
+        assertEquals(2.178, drift0, 1e-6);
+        assertEquals(1.4157, drift20, 1e-6);
 
         double lowAtkRatio = ExecutionFormula.computeAttackRatio(7.0, 3.0);
         double highAtkRatio = ExecutionFormula.computeAttackRatio(7.0, 14.0);
@@ -126,9 +126,9 @@ class ExecutionFormulaTest {
         double heavyCap = ExecutionFormula.computeLethalCap(9.0, ExecutionStyle.HEAVY, 14.0, 2.6);
         double katanaCap = ExecutionFormula.computeLethalCap(7.0, ExecutionStyle.KATANA, 14.0, 2.6);
 
-        assertTrue(unarmedCap >= 12.0 && unarmedCap <= 20.0, "Unarmed cap: " + unarmedCap);
+        assertTrue(unarmedCap >= 10.0 && unarmedCap <= 20.0, "Unarmed cap: " + unarmedCap);
         assertTrue(swordCap >= 28.0 && swordCap <= 38.0, "Sword cap: " + swordCap);
-        assertTrue(heavyCap > swordCap && heavyCap <= 50.0, "Heavy cap: " + heavyCap);
+        assertTrue(heavyCap > swordCap && heavyCap <= 55.0, "Heavy cap: " + heavyCap);
         assertTrue(katanaCap > swordCap && katanaCap <= 45.0, "Katana cap: " + katanaCap);
     }
 

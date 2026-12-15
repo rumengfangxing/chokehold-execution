@@ -17,19 +17,19 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
@@ -53,8 +53,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class ExecutionManager {
 
     private static final ExecutionManager INSTANCE = new ExecutionManager();
-    private static final TagKey<Item> EXECUTION_WEAPONS_TAG =
-            ItemTags.create(new ResourceLocation(ChokeholdMod.MOD_ID, "execution_weapons"));
+    private static final TagKey<EntityType<?>> EXECUTION_BLACKLIST_TAG =
+            TagKey.create(Registries.ENTITY_TYPE, new ResourceLocation(ChokeholdMod.MOD_ID, "execution_blacklist"));
 
     private final Map<UUID, ExecutionSession> sessionsByInitiator = new ConcurrentHashMap<>();
     private final Map<UUID, ExecutionSession> sessionsByTarget = new ConcurrentHashMap<>();
@@ -117,6 +117,15 @@ public final class ExecutionManager {
         return katanaParryCooldowns.getOrDefault(playerUuid, 0) > 0;
     }
 
+    public void clearKatanaParryWindow(UUID playerUuid) {
+        katanaParryTimers.remove(playerUuid);
+    }
+
+    public void cleanupPlayer(UUID playerUuid) {
+        katanaParryTimers.remove(playerUuid);
+        lastVariantByPlayer.remove(playerUuid);
+    }
+
     /**
      * Opens a short Mikiri-Issen counter window when the player presses Katana Parry (default Right-Click).
      */
@@ -160,7 +169,18 @@ public final class ExecutionManager {
         if (!isInKatanaParryWindow(uuid) || isParticipating(uuid) || isParticipating(attacker.getUUID())) {
             return false;
         }
-        if (!BetterCombatCompat.isKatanaWeapon(initiator) || !attacker.isAlive() || attacker.isRemoved()) {
+        if (!BetterCombatCompat.isKatanaWeapon(initiator)
+                || !attacker.isAlive()
+                || attacker.isRemoved()
+                || attacker.level() != initiator.level()
+                || attacker instanceof EnderDragon
+                || attacker.getType().is(EXECUTION_BLACKLIST_TAG)) {
+            return false;
+        }
+        if (attacker instanceof Player targetPlayer
+                && (!ExecutionConfig.ENABLE_PVP_EXECUTION.get()
+                || targetPlayer.isCreative()
+                || targetPlayer.isSpectator())) {
             return false;
         }
         double dist = initiator.position().distanceTo(attacker.position());
@@ -497,12 +517,23 @@ public final class ExecutionManager {
         } else if (target instanceof Player targetPlayer) {
             Vec3 look = targetPlayer.getLookAngle();
             Vec3 toInitiator = initiator.position().subtract(targetPlayer.position());
-            if (!ExecutionFormula.isWithinRearBlindSpot(look.x, look.z, toInitiator.x, toInitiator.z, 150.0)) {
+            if (!ExecutionFormula.isWithinRearBlindSpot(
+                    look.x, look.z, toInitiator.x, toInitiator.z,
+                    ExecutionConfig.PVP_BACKSTAB_ANGLE_DEGREES.get())) {
                 detected = true;
             }
         }
 
-        if (detected || dist > maxStrikeDist) {
+        boolean verticalExceeded = Math.abs(target.getY() - initiator.getY()) >= ExecutionConfig.MAX_VERTICAL_DIFF.get();
+        boolean blockedLos = initiator.level().clip(new ClipContext(
+                initiator.getEyePosition(),
+                target.getBoundingBox().getCenter(),
+                ClipContext.Block.COLLIDER,
+                ClipContext.Fluid.NONE,
+                initiator
+        )).getType() != HitResult.Type.MISS;
+
+        if (detected || dist > maxStrikeDist || verticalExceeded || blockedLos) {
             applyBackHop(initiator, target);
             initiator.level().playSound(
                     null,
@@ -787,7 +818,7 @@ public final class ExecutionManager {
             lockInitiatorBehindTarget(initiator, target, session.getStateTicks());
         }
 
-        int hitTick = ExecutionConfig.EXECUTING_HIT_TICK.get();
+        int hitTick = Math.min(ExecutionConfig.EXECUTING_HIT_TICK.get(), Math.max(1, session.getMaxStateTicks()));
         if (!session.isLethalSettled() && session.getStateTicks() >= hitTick && target != null) {
             session.setLethalSettled(true);
             ExecutionStyle style = session.getExecutionStyle();
@@ -1027,7 +1058,7 @@ public final class ExecutionManager {
         target.yHeadRotO = targetYaw;
 
         Vec3 targetLook = Vec3.directionFromRotation(0.0F, targetYaw);
-        double offset = ExecutionConfig.GRAPPLE_OFFSET_DISTANCE.get();
+        double offset = Math.max(ExecutionConfig.GRAPPLE_OFFSET_DISTANCE.get(), target.getBbWidth() * 0.5 + 0.25);
 
         Vec3 rayStart = target.position().add(0.0, Math.max(0.5, target.getBbHeight() * 0.5), 0.0);
         Vec3 rayEnd = rayStart.subtract(targetLook.scale(offset + 0.35));
@@ -1071,7 +1102,7 @@ public final class ExecutionManager {
     }
 
     @Nullable
-    private static LivingEntity findTargetInServer(@Nullable MinecraftServer server, ExecutionSession session) {
+    public LivingEntity findTargetInServer(@Nullable MinecraftServer server, ExecutionSession session) {
         if (server == null) {
             return null;
         }

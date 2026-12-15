@@ -79,10 +79,14 @@ public final class ExecutionAnimationHandler {
                 float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
                 float blend = Mth.clamp(animTicks / TRANSITION_BLEND_TICKS, 0.0f, 1.0f);
                 if (blend < 0.999f) {
-                    if (isInitiator) {
+                    if (!session.inPlaceCharge()) {
+                        if (isInitiator) {
+                            applyInitiatorGrapplePose(model, session, ageInTicks);
+                        } else {
+                            applyTargetGrapplePose(model, session, ageInTicks);
+                        }
+                    } else if (isInitiator) {
                         applyInitiatorGrapplePose(model, session, ageInTicks);
-                    } else {
-                        applyTargetGrapplePose(model, session, ageInTicks);
                     }
                     applyClipBonesBlended(model, clip, isInitiator, clipTick, easeOutCubic(blend));
                 } else {
@@ -161,17 +165,27 @@ public final class ExecutionAnimationHandler {
         }
     }
 
+    private static void restorePartPivot(ModelPart part) {
+        var init = part.getInitialPose();
+        part.setPos(init.x, init.y, init.z);
+        part.zRot = 0.0f;
+    }
+
     private static void resetSharedRotationsIfModified(HumanoidModel<?> model) {
-        if (MODIFIED_MODELS.contains(model)) {
-            model.head.zRot = 0.0f;
-            model.hat.zRot = 0.0f;
-            model.body.zRot = 0.0f;
-            model.leftLeg.zRot = 0.0f;
-            model.rightLeg.zRot = 0.0f;
+        if (MODIFIED_MODELS.remove(model)) {
+            restorePartPivot(model.head);
+            restorePartPivot(model.hat);
+            restorePartPivot(model.body);
+            restorePartPivot(model.rightArm);
+            restorePartPivot(model.leftArm);
+            restorePartPivot(model.leftLeg);
+            restorePartPivot(model.rightLeg);
             if (model instanceof PlayerModel<?> playerModel) {
-                playerModel.jacket.zRot = 0.0f;
-                playerModel.leftPants.zRot = 0.0f;
-                playerModel.rightPants.zRot = 0.0f;
+                restorePartPivot(playerModel.jacket);
+                restorePartPivot(playerModel.rightSleeve);
+                restorePartPivot(playerModel.leftSleeve);
+                restorePartPivot(playerModel.leftPants);
+                restorePartPivot(playerModel.rightPants);
             }
         }
     }
@@ -440,7 +454,7 @@ public final class ExecutionAnimationHandler {
         if (session == null || !session.active() || session.state() == ExecutionState.IDLE
                 || entity.getId() != session.targetId()
                 || (session.inPlaceCharge() && session.state() == ExecutionState.GRAPPLING)) {
-            if (MODIFIED_HIERARCHICAL_MODELS.contains(model)) {
+            if (MODIFIED_HIERARCHICAL_MODELS.remove(model)) {
                 head.zRot = 0.0f;
             }
             return;

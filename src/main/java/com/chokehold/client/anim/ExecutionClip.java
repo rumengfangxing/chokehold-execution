@@ -332,6 +332,7 @@ public final class ExecutionClip {
         if (low.startsWith("dagger")) return ExecutionStyle.DAGGER;
         if (low.startsWith("heavy")) return ExecutionStyle.HEAVY;
         if (low.startsWith("polearm")) return ExecutionStyle.POLEARM;
+        if (low.startsWith("katana")) return ExecutionStyle.KATANA;
         return ExecutionStyle.UNARMED;
     }
 

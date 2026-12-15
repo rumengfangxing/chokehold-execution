@@ -15,7 +15,12 @@ public final class ExecutionFormula {
     }
 
     public static double clamp(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
+        if (Double.isNaN(value)) {
+            return min;
+        }
+        double lo = Math.min(min, max);
+        double hi = Math.max(min, max);
+        return Math.max(lo, Math.min(hi, value));
     }
 
     public static int clampInt(int value, int min, int max) {

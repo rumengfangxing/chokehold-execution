@@ -68,6 +68,9 @@ public final class ExecutionCameraController {
     }
 
     public static boolean isCameraActive() {
+        if (ClientExecutionCache.isLocalPlayerUnawareChargeTarget()) {
+            return false;
+        }
         if (returnTicksRemaining > 0) {
             return true;
         }
@@ -139,8 +142,10 @@ public final class ExecutionCameraController {
         ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getLocalSession();
         ExecutionState state = (session != null && session.active()) ? session.state() : ExecutionState.IDLE;
 
-        if (state == ExecutionState.GRAPPLING && session != null) {
-            float minTrauma = 0.08f + 0.14f * session.progress() + 0.12f * Math.abs(session.balanceRatio());
+        if (state == ExecutionState.GRAPPLING && session != null && !ClientExecutionCache.isLocalPlayerUnawareChargeTarget()) {
+            float minTrauma = session.inPlaceCharge()
+                    ? 0.02f * session.progress()
+                    : (0.08f + 0.14f * session.progress() + 0.12f * Math.abs(session.balanceRatio()));
             setMinTrauma(minTrauma);
         }
 

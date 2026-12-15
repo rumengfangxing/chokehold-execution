@@ -35,7 +35,6 @@ import net.minecraftforge.fml.common.Mod;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -110,22 +109,8 @@ public final class ExecutionVfxRenderer {
     }
 
     public static void tick() {
-        Iterator<SlashArc> sit = SLASH_ARCS.iterator();
-        while (sit.hasNext()) {
-            SlashArc arc = sit.next();
-            arc.age++;
-            if (arc.age >= arc.maxAge) {
-                SLASH_ARCS.remove(arc);
-            }
-        }
-        Iterator<ShockRing> rit = SHOCK_RINGS.iterator();
-        while (rit.hasNext()) {
-            ShockRing ring = rit.next();
-            ring.age++;
-            if (ring.age >= ring.maxAge) {
-                SHOCK_RINGS.remove(ring);
-            }
-        }
+        SLASH_ARCS.removeIf(arc -> ++arc.age >= arc.maxAge);
+        SHOCK_RINGS.removeIf(ring -> ++ring.age >= ring.maxAge);
 
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
@@ -135,12 +120,14 @@ public final class ExecutionVfxRenderer {
         }
 
         // Dispatch timed clip events for all active executing sessions on the client
+        java.util.Set<Integer> activeExecutingIds = new java.util.HashSet<>();
         for (ClientExecutionCache.SessionSnapshot session : ClientExecutionCache.getActiveSessions()) {
             int key = session.initiatorId();
             if (!session.active() || session.state() != ExecutionState.EXECUTING) {
                 LAST_DISPATCHED_CLIP_TICK.remove(key);
                 continue;
             }
+            activeExecutingIds.add(key);
             ExecutionClip clip = ExecutionAnimationRegistry.getClip(session.executionStyle(), session.variantSeed(), session.woundOnly());
             if (clip == null || clip.getEvents().isEmpty()) {
                 continue;
@@ -159,6 +146,7 @@ public final class ExecutionVfxRenderer {
             }
             LAST_DISPATCHED_CLIP_TICK.put(key, clipTick);
         }
+        LAST_DISPATCHED_CLIP_TICK.keySet().retainAll(activeExecutingIds);
     }
 
     private static void dispatchClipEvent(
@@ -334,16 +322,18 @@ public final class ExecutionVfxRenderer {
         RenderSystem.depthMask(false);
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
 
-        for (SlashArc arc : SLASH_ARCS) {
-            renderSlashArc(poseStack, camPos, arc, partialTick);
+        try {
+            for (SlashArc arc : SLASH_ARCS) {
+                renderSlashArc(poseStack, camPos, arc, partialTick);
+            }
+            for (ShockRing ring : SHOCK_RINGS) {
+                renderShockRing(poseStack, camPos, ring, partialTick);
+            }
+        } finally {
+            RenderSystem.depthMask(true);
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
         }
-        for (ShockRing ring : SHOCK_RINGS) {
-            renderShockRing(poseStack, camPos, ring, partialTick);
-        }
-
-        RenderSystem.depthMask(true);
-        RenderSystem.enableCull();
-        RenderSystem.disableBlend();
     }
 
     private static void renderSlashArc(PoseStack poseStack, Vec3 camPos, SlashArc arc, float partialTick) {

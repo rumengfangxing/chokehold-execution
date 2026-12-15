@@ -6,6 +6,7 @@ import com.chokehold.client.vfx.ExecutionVfxRenderer;
 import com.chokehold.common.network.S2CExecutionEffectPacket;
 import com.chokehold.common.network.S2CSyncSessionPacket;
 import com.chokehold.common.sound.ExecutionSounds;
+import com.chokehold.config.ExecutionConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.particles.ParticleOptions;
@@ -21,6 +22,7 @@ import net.minecraftforge.client.event.RegisterClientReloadListenersEvent;
 import net.minecraftforge.client.event.RegisterGuiOverlaysEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
@@ -132,12 +134,14 @@ public final class ClientExecutionEvents {
             }
             case KATANA_PARRY_START -> {
                 if (involvesLocal) {
+                    ClientExecutionCache.onKatanaParryStart(ExecutionConfig.KATANA_PARRY_WINDOW_TICKS.get());
                     ExecutionCameraController.addTrauma(0.12f);
                 }
                 spawnParticles(level, ParticleTypes.CRIT, pos, 4, 0.22, 0.14);
             }
             case KATANA_PARRY_SUCCESS -> {
                 if (involvesLocal) {
+                    ClientExecutionCache.onKatanaParrySuccess(ExecutionConfig.KATANA_PARRY_SUCCESS_COOLDOWN_TICKS.get());
                     ClientExecutionCache.triggerSubImpact(1.0f);
                 }
                 ExecutionVfxRenderer.spawnShockRing(pos, 0xFFE8F2FF, 1.15f);
@@ -146,6 +150,7 @@ public final class ClientExecutionEvents {
             }
             case KATANA_PARRY_FAIL -> {
                 if (involvesLocal) {
+                    ClientExecutionCache.onKatanaParryFail(ExecutionConfig.KATANA_PARRY_FAIL_COOLDOWN_TICKS.get());
                     ExecutionCameraController.addTrauma(0.18f);
                 }
             }
@@ -194,6 +199,18 @@ public final class ClientExecutionEvents {
         @SubscribeEvent
         public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
             ClientExecutionCache.clear();
+        }
+
+        @SubscribeEvent
+        public static void onClientClone(ClientPlayerNetworkEvent.Clone event) {
+            ClientExecutionCache.clear();
+        }
+
+        @SubscribeEvent
+        public static void onLevelUnload(LevelEvent.Unload event) {
+            if (event.getLevel().isClientSide()) {
+                ClientExecutionCache.clear();
+            }
         }
     }
 }

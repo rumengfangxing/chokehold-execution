@@ -126,10 +126,14 @@ public final class ExecutionServerEvents {
             }
             ExecutionManager manager = ExecutionManager.getInstance();
 
-            // 1. Katana Mikiri-Issen parry window: cancel incoming hit & immediately launch flash strike!
+            // 1. Katana Mikiri-Issen parry window: cancel incoming DIRECT melee hit & immediately launch flash strike!
             if (victim instanceof ServerPlayer sp && manager.isInKatanaParryWindow(sp.getUUID())) {
                 Entity attackerEntity = event.getSource().getEntity();
-                if (attackerEntity instanceof LivingEntity attacker && attacker != sp
+                Entity directEntity = event.getSource().getDirectEntity();
+                if (attackerEntity instanceof LivingEntity attacker
+                        && attacker != sp
+                        && directEntity == attackerEntity
+                        && !event.getSource().isIndirect()
                         && manager.tryTriggerKatanaCounter(sp, attacker)) {
                     event.setCanceled(true);
                     return;
@@ -222,11 +226,20 @@ public final class ExecutionServerEvents {
         @SubscribeEvent
         public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
             abortPlayerSession(event.getEntity());
+            ExecutionManager.getInstance().cleanupPlayer(event.getEntity().getUUID());
         }
 
         @SubscribeEvent
         public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
             abortPlayerSession(event.getEntity());
+            ExecutionManager.getInstance().clearKatanaParryWindow(event.getEntity().getUUID());
+        }
+
+        @SubscribeEvent
+        public static void onLivingDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event) {
+            if (!event.getEntity().level().isClientSide && event.getEntity() instanceof ServerPlayer sp) {
+                ExecutionManager.getInstance().clearKatanaParryWindow(sp.getUUID());
+            }
         }
 
         @SubscribeEvent
@@ -237,15 +250,32 @@ public final class ExecutionServerEvents {
 
     private static boolean isControlLocked(Player player) {
         ExecutionSession session = ExecutionManager.getInstance().getSessionForEntity(player.getUUID());
-        return session != null && session.getState() != ExecutionState.IDLE
-                && !(session.isInPlaceCharge() && session.getTargetUuid().equals(player.getUUID()));
+        if (session == null || session.getState() == ExecutionState.IDLE) {
+            return false;
+        }
+        boolean isTarget = session.getTargetUuid().equals(player.getUUID());
+        if (isTarget && session.isInPlaceCharge() && session.getState() == ExecutionState.GRAPPLING) {
+            return false;
+        }
+        if (isTarget && session.isWoundOnly() && session.isLethalSettled()) {
+            return false;
+        }
+        return true;
     }
 
     private static void abortPlayerSession(Player player) {
         ExecutionManager manager = ExecutionManager.getInstance();
         ExecutionSession session = manager.getSessionForEntity(player.getUUID());
         if (session != null) {
-            manager.abortSession(session, player, null, false, false, false);
+            net.minecraft.server.MinecraftServer server = player.getServer();
+            Player initiator = server != null
+                    ? server.getPlayerList().getPlayer(session.getInitiatorUuid())
+                    : (session.getInitiatorUuid().equals(player.getUUID()) ? player : null);
+            LivingEntity target = manager.findTargetInServer(server, session);
+            if (target == null && session.getTargetUuid().equals(player.getUUID())) {
+                target = player;
+            }
+            manager.abortSession(session, initiator, target, false, false, false);
         }
     }
 
@@ -308,7 +338,9 @@ public final class ExecutionServerEvents {
             }
 
             if (target instanceof Player targetPlayer) {
-                if (!ExecutionConfig.ENABLE_PVP_EXECUTION.get()) {
+                if (!ExecutionConfig.ENABLE_PVP_EXECUTION.get()
+                        || targetPlayer.isCreative()
+                        || targetPlayer.isSpectator()) {
                     continue;
                 }
                 if (ExecutionConfig.REQUIRE_SNEAK_FOR_PVP.get() && !player.isCrouching()) {

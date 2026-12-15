@@ -9,6 +9,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.AxeItem;
+import net.minecraft.world.item.DiggerItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.SwordItem;
@@ -183,10 +184,6 @@ public final class BetterCombatCompat {
                 || cat.contains("club") || cat.contains("heavy")) {
             return ExecutionStyle.HEAVY;
         }
-        if (cat.contains("sword") || cat.contains("rapier") || cat.contains("cutlass")
-                || cat.contains("saber") || cat.contains("blade") || cat.contains("coral")) {
-            return twoHanded ? ExecutionStyle.HEAVY : ExecutionStyle.SWORD;
-        }
         return twoHanded ? ExecutionStyle.HEAVY : ExecutionStyle.SWORD;
     }
 
@@ -243,6 +240,9 @@ public final class BetterCombatCompat {
         }
         if (stack.is(EXECUTION_WEAPONS_TAG) || stack.is(KATANA_WEAPONS_TAG)) {
             return true;
+        }
+        if (item instanceof DiggerItem) {
+            return false;
         }
         double bonusDamage = stack.getAttributeModifiers(EquipmentSlot.MAINHAND)
                 .get(Attributes.ATTACK_DAMAGE)

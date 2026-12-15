@@ -95,7 +95,10 @@ public final class ExecutionLethalHandler {
 
         DamageSource executionSource = createExecutionDamageSource(initiator, target);
         target.invulnerableTime = 0;
-        target.hurt(executionSource, Math.max(1.0F, directDamage));
+        boolean damaged = target.hurt(executionSource, Math.max(1.0F, directDamage));
+        if (!damaged && target.isAlive() && !target.isDeadOrDying()) {
+            return SettlementResult.CANCELLED;
+        }
 
         if (!target.isAlive() || target.isDeadOrDying()) {
             return SettlementResult.KILLED;

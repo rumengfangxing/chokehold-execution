@@ -34,6 +34,10 @@ public final class ExecutionRenderEvents {
     private ExecutionRenderEvents() {
     }
 
+    public static void clearStack() {
+        PUSHED_STACK.get().clear();
+    }
+
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRenderLivingPre(RenderLivingEvent.Pre<?, ?> event) {
         LivingEntity entity = event.getEntity();
@@ -82,6 +86,12 @@ public final class ExecutionRenderEvents {
 
             applyLocalRootMotion(event.getPoseStack(), entity, rootTf);
             PUSHED_STACK.get().push(Boolean.TRUE);
+            return;
+        }
+
+        // Do not alter unaware non-humanoid targets during Katana in-place charge
+        if (isTarget && session.inPlaceCharge() && session.state() == ExecutionState.GRAPPLING) {
+            PUSHED_STACK.get().push(Boolean.FALSE);
             return;
         }
 
@@ -169,7 +179,8 @@ public final class ExecutionRenderEvents {
 
     @SubscribeEvent
     public static void onRenderHand(RenderHandEvent event) {
-        if (ClientExecutionCache.isLocalPlayerInvolved() || ExecutionCameraController.isCameraActive()) {
+        if (!ClientExecutionCache.isLocalPlayerUnawareChargeTarget()
+                && (ClientExecutionCache.isLocalPlayerInvolved() || ExecutionCameraController.isCameraActive())) {
             event.setCanceled(true);
         }
     }
@@ -177,6 +188,7 @@ public final class ExecutionRenderEvents {
     @SubscribeEvent
     public static void onRenderGuiOverlayPre(RenderGuiOverlayEvent.Pre event) {
         if (event.getOverlay() == VanillaGuiOverlay.CROSSHAIR.type()
+                && !ClientExecutionCache.isLocalPlayerUnawareChargeTarget()
                 && (ClientExecutionCache.isLocalPlayerInvolved() || ExecutionCameraController.isCameraActive())) {
             event.setCanceled(true);
         }

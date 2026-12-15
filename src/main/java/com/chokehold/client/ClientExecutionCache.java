@@ -47,12 +47,15 @@ public final class ClientExecutionCache {
     private static final Map<Integer, SessionSnapshot> SESSIONS_BY_ENTITY = new ConcurrentHashMap<>();
 
     private static ExecutionState lastLocalState = ExecutionState.IDLE;
-    private static int lastLocalEnemyDir = 0;
     private static boolean hitstopTriggeredForFinisher = false;
     private static int hitstopTicksRemaining = 0;
     private static float hitstopFreezeTick = -1.0f;
     private static int impactFlashTicksRemaining = 0;
     private static float impactFlashStrength = 1.0f;
+    private static int katanaParryWindowTicks = 0;
+    private static int katanaParryMaxWindowTicks = 6;
+    private static int katanaParryCooldownTicks = 0;
+    private static int katanaParryMaxCooldownTicks = 120;
 
     private ClientExecutionCache() {
     }
@@ -105,11 +108,7 @@ public final class ClientExecutionCache {
             hitstopFreezeTick = -1.0f;
         }
 
-        if (newState != ExecutionState.GRAPPLING) {
-            lastLocalEnemyDir = 0;
-        } else {
-            lastLocalEnemyDir = snapshot.enemyDir();
-        }
+
 
         if (newState != ExecutionState.EXECUTING) {
             hitstopTriggeredForFinisher = false;
@@ -160,6 +159,49 @@ public final class ClientExecutionCache {
         if (impactFlashTicksRemaining > 0) {
             impactFlashTicksRemaining--;
         }
+        if (katanaParryWindowTicks > 0) {
+            katanaParryWindowTicks--;
+        }
+        if (katanaParryCooldownTicks > 0) {
+            katanaParryCooldownTicks--;
+        }
+    }
+
+    public static void onKatanaParryStart(int windowTicks) {
+        katanaParryMaxWindowTicks = Math.max(1, windowTicks);
+        katanaParryWindowTicks = katanaParryMaxWindowTicks;
+    }
+
+    public static void onKatanaParrySuccess(int successCooldownTicks) {
+        katanaParryWindowTicks = 0;
+        if (successCooldownTicks > 0) {
+            katanaParryMaxCooldownTicks = successCooldownTicks;
+            katanaParryCooldownTicks = successCooldownTicks;
+        }
+    }
+
+    public static void onKatanaParryFail(int failCooldownTicks) {
+        katanaParryWindowTicks = 0;
+        if (failCooldownTicks > 0) {
+            katanaParryMaxCooldownTicks = failCooldownTicks;
+            katanaParryCooldownTicks = failCooldownTicks;
+        }
+    }
+
+    public static int getKatanaParryWindowTicks() {
+        return katanaParryWindowTicks;
+    }
+
+    public static int getKatanaParryMaxWindowTicks() {
+        return katanaParryMaxWindowTicks;
+    }
+
+    public static int getKatanaParryCooldownTicks() {
+        return katanaParryCooldownTicks;
+    }
+
+    public static int getKatanaParryMaxCooldownTicks() {
+        return katanaParryMaxCooldownTicks;
     }
 
     public static Collection<SessionSnapshot> getActiveSessions() {
@@ -201,6 +243,17 @@ public final class ClientExecutionCache {
         return mc.player != null && session != null && session.active() && session.initiatorId() == mc.player.getId();
     }
 
+    public static boolean isLocalPlayerUnawareChargeTarget() {
+        Minecraft mc = Minecraft.getInstance();
+        SessionSnapshot session = getLocalSession();
+        return mc.player != null
+                && session != null
+                && session.active()
+                && session.inPlaceCharge()
+                && session.state() == ExecutionState.GRAPPLING
+                && session.targetId() == mc.player.getId();
+    }
+
     public static boolean isHitstopActive() {
         return hitstopTicksRemaining > 0;
     }
@@ -226,13 +279,18 @@ public final class ClientExecutionCache {
     public static void clear() {
         SESSIONS_BY_ENTITY.clear();
         lastLocalState = ExecutionState.IDLE;
-        lastLocalEnemyDir = 0;
         hitstopTriggeredForFinisher = false;
         hitstopTicksRemaining = 0;
         hitstopFreezeTick = -1.0f;
         impactFlashTicksRemaining = 0;
         impactFlashStrength = 1.0f;
+        katanaParryWindowTicks = 0;
+        katanaParryCooldownTicks = 0;
         ExecutionCameraController.reset();
         ExecutionVfxRenderer.clear();
+        ExecutionHudOverlay.reset();
+        ExecutionKeybinds.reset();
+        ExecutionInputBlocker.reset();
+        ExecutionRenderEvents.clearStack();
     }
 }

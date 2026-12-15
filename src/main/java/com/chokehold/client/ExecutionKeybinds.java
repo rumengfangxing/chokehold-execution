@@ -86,9 +86,13 @@ public final class ExecutionKeybinds {
         return cachedPrimaryTargetId;
     }
 
-    public static boolean isKatanaParryBoundToRightClick() {
-        InputConstants.Key key = KATANA_PARRY_KEY.getKey();
-        return key.getType() == InputConstants.Type.MOUSE && key.getValue() == GLFW.GLFW_MOUSE_BUTTON_RIGHT;
+    public static void reset() {
+        cachedPrimaryTargetId = -1;
+        cachedCandidateIds = EMPTY_IDS;
+    }
+
+    public static boolean isKatanaParrySharingUseKey(Minecraft mc) {
+        return mc != null && KATANA_PARRY_KEY.getKey().equals(mc.options.keyUse.getKey());
     }
 
     public static void onClientTick() {
@@ -116,10 +120,13 @@ public final class ExecutionKeybinds {
             cachedCandidateIds = EMPTY_IDS;
         }
 
-        // Handle dedicated Katana Mikiri-Issen parry key (when bound to a non-RMB key, or fallback click)
+        // Handle dedicated Katana Mikiri-Issen parry key (when NOT sharing vanilla keyUse)
         while (KATANA_PARRY_KEY.consumeClick()) {
-            if (!isKatanaParryBoundToRightClick()
+            if (!isKatanaParrySharingUseKey(mc)
                     && ClientExecutionCache.getLocalState() == ExecutionState.IDLE
+                    && !player.isUsingItem()
+                    && ClientExecutionCache.getKatanaParryWindowTicks() <= 0
+                    && ClientExecutionCache.getKatanaParryCooldownTicks() <= 0
                     && !hasInvalidInitiatorState(player)
                     && BetterCombatCompat.isKatanaWeapon(player)) {
                 NetworkHandler.sendToServer(new C2SKatanaParryPacket());

@@ -1,8 +1,6 @@
 {
   "key.categories.chokehold_execution": "Chokehold Execution",
   "key.chokehold_execution.execute": "Execute / Chokehold",
-  "hud.chokehold_execution.weakness": "Weakness ×%s",
-  "hud.chokehold_execution.release_hint": "[ALT] Release",
   "hud.chokehold_execution.grapple_hint": "Weakness ×%s   [ALT] Release",
   "hud.chokehold_execution.execute_prompt": "Execute",
   "hud.chokehold_execution.fail_food": "Not enough hunger to execute",
@@ -15,5 +13,8 @@
   "subtitles.chokehold_execution.grapple_break": "Grapple broken",
   "subtitles.chokehold_execution.neck_snap": "Neck snapped",
   "subtitles.chokehold_execution.weapon_execute": "Weapon execution",
-  "key.chokehold_execution.katana_parry": "Katana Mikiri-Issen Parry"
+  "key.chokehold_execution.katana_parry": "Katana Mikiri-Issen Parry",
+  "hud.chokehold_execution.iai_charge_hint": "[IAI] Hold Steady  |  [ALT] Back-Step Cancel",
+  "hud.chokehold_execution.parry_ready": "MIKIRI STANCE",
+  "hud.chokehold_execution.parry_cooldown": "MIKIRI CD: %.1fs"
 }

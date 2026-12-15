@@ -11,7 +11,14 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
@@ -24,14 +31,28 @@ import org.lwjgl.glfw.GLFW;
 public final class ExecutionInputBlocker {
     private static boolean prevLeftHeld = false;
     private static boolean prevRightHeld = false;
+    private static long lastParryPacketTick = -100L;
 
     private ExecutionInputBlocker() {
+    }
+
+    public static void reset() {
+        prevLeftHeld = false;
+        prevRightHeld = false;
+        lastParryPacketTick = -100L;
     }
 
     private static boolean isMovementBlocked(ExecutionState state) {
         return state == ExecutionState.DASHING
                 || state == ExecutionState.GRAPPLING
                 || state == ExecutionState.EXECUTING;
+    }
+
+    private static boolean isLocalPlayerLocked() {
+        if (ClientExecutionCache.isLocalPlayerUnawareChargeTarget()) {
+            return false;
+        }
+        return isMovementBlocked(ClientExecutionCache.getLocalState());
     }
 
     private static boolean isSystemOrDebugKey(int keyCode) {
@@ -103,18 +124,39 @@ public final class ExecutionInputBlocker {
         LocalPlayer player = mc.player;
         ExecutionState state = ClientExecutionCache.getLocalState();
 
-        // When IDLE, intercept Right-Click for Katana Mikiri-Issen parry if bound to Right-Click
+        // When IDLE, intercept Use key for Katana Mikiri-Issen parry if KATANA_PARRY_KEY shares keyUse
         if (!state.isActive()) {
             if (event.isUseItem()
                     && player != null
+                    && mc.level != null
                     && mc.screen == null
-                    && ExecutionKeybinds.isKatanaParryBoundToRightClick()
+                    && !player.isUsingItem()
+                    && ExecutionKeybinds.isKatanaParrySharingUseKey(mc)
+                    && ClientExecutionCache.getKatanaParryWindowTicks() <= 0
+                    && ClientExecutionCache.getKatanaParryCooldownTicks() <= 0
                     && !ExecutionKeybinds.hasInvalidInitiatorState(player)
                     && BetterCombatCompat.isKatanaWeapon(player)) {
-                // Allow eating/drinking/shielding in offhand if offhand has an active use animation
-                boolean offhandUsable = !player.getOffhandItem().isEmpty()
-                        && player.getOffhandItem().getUseAnimation() != UseAnim.NONE;
-                if (!offhandUsable) {
+                // Respect offhand usable items (shield, food, bow, blocks/torches)
+                ItemStack offhand = player.getOffhandItem();
+                boolean offhandUsable = !offhand.isEmpty()
+                        && (offhand.getUseAnimation() != UseAnim.NONE || offhand.getItem() instanceof BlockItem);
+                // Respect interacting with blocks (chests, doors, crafting tables) or non-hostile entities (villagers, mounts)
+                boolean lookingAtInteractable = false;
+                HitResult hit = mc.hitResult;
+                if (hit instanceof BlockHitResult bhr && hit.getType() == HitResult.Type.BLOCK) {
+                    if (offhandUsable || mc.level.getBlockState(bhr.getBlockPos()).hasBlockEntity()
+                            || mc.level.getBlockState(bhr.getBlockPos()).getMenuProvider(mc.level, bhr.getBlockPos()) != null) {
+                        lookingAtInteractable = true;
+                    }
+                } else if (hit instanceof EntityHitResult ehr) {
+                    Entity target = ehr.getEntity();
+                    if (!(target instanceof Enemy)) {
+                        lookingAtInteractable = true;
+                    }
+                }
+                long nowTick = mc.level.getGameTime();
+                if (!offhandUsable && !lookingAtInteractable && (nowTick - lastParryPacketTick) >= 5L) {
+                    lastParryPacketTick = nowTick;
                     NetworkHandler.sendToServer(new C2SKatanaParryPacket());
                     event.setCanceled(true);
                     event.setSwingHand(false);
@@ -123,8 +165,7 @@ public final class ExecutionInputBlocker {
             return;
         }
 
-        ClientExecutionCache.SessionSnapshot localSession = ClientExecutionCache.getLocalSession();
-        if (localSession != null && localSession.inPlaceCharge() && player != null && localSession.targetId() == player.getId()) {
+        if (ClientExecutionCache.isLocalPlayerUnawareChargeTarget()) {
             return;
         }
 
@@ -140,7 +181,7 @@ public final class ExecutionInputBlocker {
         if (mc.screen != null) {
             return;
         }
-        if (isMovementBlocked(ClientExecutionCache.getLocalState())) {
+        if (isLocalPlayerLocked()) {
             event.setCanceled(true);
         }
     }
@@ -151,7 +192,7 @@ public final class ExecutionInputBlocker {
         if (mc.screen != null || isSystemOrDebugKey(event.getKey())) {
             return;
         }
-        if (isMovementBlocked(ClientExecutionCache.getLocalState())) {
+        if (isLocalPlayerLocked()) {
             suppressBlockedKeyMappings(mc, event.getKey());
         }
     }
@@ -165,7 +206,7 @@ public final class ExecutionInputBlocker {
         if (mc.player == null || mc.screen != null) {
             return;
         }
-        if (isMovementBlocked(ClientExecutionCache.getLocalState())) {
+        if (isLocalPlayerLocked()) {
             suppressBlockedKeyMappings(mc, GLFW.GLFW_KEY_UNKNOWN);
         }
     }

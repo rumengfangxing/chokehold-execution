@@ -47,10 +47,14 @@ public class C2STryExecutePacket {
     }
 
     public static C2STryExecutePacket decode(FriendlyByteBuf buf) {
-        int count = Math.min(MAX_CANDIDATES, Math.max(0, buf.readVarInt()));
+        int rawCount = Math.max(0, buf.readVarInt());
+        int count = Math.min(MAX_CANDIDATES, rawCount);
         int[] ids = new int[count];
-        for (int i = 0; i < count; i++) {
-            ids[i] = buf.readVarInt();
+        for (int i = 0; i < rawCount; i++) {
+            int val = buf.readVarInt();
+            if (i < count) {
+                ids[i] = val;
+            }
         }
         return new C2STryExecutePacket(ids);
     }
