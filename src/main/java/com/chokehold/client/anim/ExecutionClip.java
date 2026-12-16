@@ -60,6 +60,7 @@ public final class ExecutionClip {
     private final Map<String, List<TransformKeyframe>> targetBones;
     private final List<TransformKeyframe> targetRoot;
     private final List<TransformKeyframe> nonHumanoidTarget;
+    private final List<TransformKeyframe> weaponTrack;
     private final List<CameraKeyframe> cameraTrack;
     private final List<ClipEvent> events;
 
@@ -74,6 +75,7 @@ public final class ExecutionClip {
             Map<String, List<TransformKeyframe>> targetBones,
             List<TransformKeyframe> targetRoot,
             List<TransformKeyframe> nonHumanoidTarget,
+            List<TransformKeyframe> weaponTrack,
             List<CameraKeyframe> cameraTrack,
             List<ClipEvent> events
     ) {
@@ -87,6 +89,7 @@ public final class ExecutionClip {
         this.targetBones = targetBones;
         this.targetRoot = targetRoot;
         this.nonHumanoidTarget = nonHumanoidTarget;
+        this.weaponTrack = weaponTrack != null ? weaponTrack : Collections.emptyList();
         this.cameraTrack = cameraTrack;
         this.events = events;
     }
@@ -137,6 +140,15 @@ public final class ExecutionClip {
 
     public PoseTransform sampleNonHumanoidTarget(float tick) {
         PoseTransform t = sampleBoneTrack(nonHumanoidTarget, tick);
+        return t != null ? t : PoseTransform.IDENTITY;
+    }
+
+    public boolean hasWeaponTrack() {
+        return !weaponTrack.isEmpty();
+    }
+
+    public PoseTransform sampleWeapon(float tick) {
+        PoseTransform t = sampleBoneTrack(weaponTrack, tick);
         return t != null ? t : PoseTransform.IDENTITY;
     }
 
@@ -219,6 +231,7 @@ public final class ExecutionClip {
         Map<String, List<TransformKeyframe>> targetBones = parseBoneMap(root.getAsJsonObject("targetBones"), true);
         List<TransformKeyframe> targetRoot = parseTrack(root.getAsJsonArray("targetRoot"), false);
         List<TransformKeyframe> nonHumanoid = parseTrack(root.getAsJsonArray("nonHumanoidTarget"), false);
+        List<TransformKeyframe> weapon = parseTrack(root.getAsJsonArray("weapon"), false);
         List<CameraKeyframe> camera = parseCameraTrack(root.getAsJsonArray("camera"));
         List<ClipEvent> events = parseEvents(root.getAsJsonArray("events"));
 
@@ -226,7 +239,7 @@ public final class ExecutionClip {
                 id, style, wound, duration, hitTick,
                 initiatorBones, initiatorRoot,
                 targetBones, targetRoot,
-                nonHumanoid, camera, events
+                nonHumanoid, weapon, camera, events
         );
     }
 

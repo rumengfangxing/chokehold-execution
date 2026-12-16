@@ -551,6 +551,25 @@ public final class ExecutionManager {
         int chargeTicks = Math.max(1, session.getMaxStateTicks());
         session.setProgress((float) Math.min(1.0, (double) session.getStateTicks() / chargeTicks));
 
+        // Crisp subtle metallic tsuba-glint cue right before draw release
+        if (session.getStateTicks() == Math.max(1, chargeTicks - 3)) {
+            initiator.level().playSound(
+                    null,
+                    initiator.getX(), initiator.getY(), initiator.getZ(),
+                    SoundEvents.TRIDENT_RETURN,
+                    SoundSource.PLAYERS,
+                    0.42F,
+                    1.95F
+            );
+            if (initiator.level() instanceof ServerLevel serverLevel) {
+                serverLevel.sendParticles(
+                        ParticleTypes.CRIT,
+                        initiator.getX(), initiator.getY() + 0.9, initiator.getZ(),
+                        5, 0.20, 0.15, 0.20, 0.08
+                );
+            }
+        }
+
         // Hold initiator steady in place while facing target
         Vec3 toTarget = target.position().subtract(initiator.position());
         float faceYaw = (float) (Math.toDegrees(Math.atan2(-toTarget.x, toTarget.z)));
@@ -1044,6 +1063,9 @@ public final class ExecutionManager {
     private static void freezeTargetMovement(LivingEntity target) {
         if (target instanceof Mob mob) {
             mob.getNavigation().stop();
+            if (mob.getTarget() != null) {
+                mob.setTarget(null);
+            }
         }
         Vec3 currentVel = target.getDeltaMovement();
         target.setDeltaMovement(0.0, Math.min(0.0, currentVel.y), 0.0);

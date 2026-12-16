@@ -119,12 +119,39 @@ public final class ExecutionServerEvents {
         }
 
         @SubscribeEvent
+        public static void onLivingChangeTarget(net.minecraftforge.event.entity.living.LivingChangeTargetEvent event) {
+            LivingEntity entity = event.getEntity();
+            if (entity.level().isClientSide || event.getNewTarget() == null) {
+                return;
+            }
+            ExecutionSession session = ExecutionManager.getInstance().getSessionByTarget(entity.getUUID());
+            if (session != null && !session.isInPlaceCharge()
+                    && (session.getState() == ExecutionState.GRAPPLING
+                    || (session.getState() == ExecutionState.EXECUTING && !(session.isWoundOnly() && session.isLethalSettled())))) {
+                event.setCanceled(true);
+            }
+        }
+
+        @SubscribeEvent
         public static void onLivingAttack(LivingAttackEvent event) {
             LivingEntity victim = event.getEntity();
             if (victim.level().isClientSide) {
                 return;
             }
             ExecutionManager manager = ExecutionManager.getInstance();
+
+            // 0. Physically grappled or executing targets cannot counter-attack while restrained
+            Entity rawAttacker = event.getSource().getEntity();
+            if (rawAttacker instanceof LivingEntity restrainedAttacker) {
+                ExecutionSession attackerSession = manager.getSessionByTarget(restrainedAttacker.getUUID());
+                if (attackerSession != null && !attackerSession.isInPlaceCharge()
+                        && (attackerSession.getState() == ExecutionState.GRAPPLING
+                        || (attackerSession.getState() == ExecutionState.EXECUTING
+                        && !(attackerSession.isWoundOnly() && attackerSession.isLethalSettled())))) {
+                    event.setCanceled(true);
+                    return;
+                }
+            }
 
             // 1. Katana Mikiri-Issen parry window: cancel incoming DIRECT melee hit & immediately launch flash strike!
             if (victim instanceof ServerPlayer sp && manager.isInKatanaParryWindow(sp.getUUID())) {

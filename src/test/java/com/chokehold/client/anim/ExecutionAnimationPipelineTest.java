@@ -94,6 +94,7 @@ class ExecutionAnimationPipelineTest {
                 assertFalse(Float.isNaN(clip.sampleInitiatorRoot(t).posY()));
                 assertFalse(Float.isNaN(clip.sampleTargetRoot(t).posY()));
                 assertFalse(Float.isNaN(clip.sampleNonHumanoidTarget(t).rotY()));
+                assertFalse(Float.isNaN(clip.sampleWeapon(t).rotX()));
                 assertFalse(Float.isNaN(clip.sampleCamera(t).fovOffset()));
             }
             return clip;

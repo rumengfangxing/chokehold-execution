@@ -860,5 +860,77 @@
       "type": "BLOOD_FLICK",
       "intensity": 0.85
     }
+  ],
+  "weapon": [
+    {
+      "tick": 0,
+      "rot": [
+        14,
+        -12,
+        -72
+      ],
+      "pos": [
+        -0.04,
+        0.02,
+        0.0
+      ],
+      "easing": "LINEAR"
+    },
+    {
+      "tick": 8,
+      "rot": [
+        78,
+        0,
+        -6
+      ],
+      "pos": [
+        0.0,
+        0.0,
+        0.12
+      ],
+      "easing": "EASE_IN_QUAD"
+    },
+    {
+      "tick": 14,
+      "rot": [
+        86,
+        0,
+        0
+      ],
+      "pos": [
+        0.0,
+        0.0,
+        -0.22
+      ],
+      "easing": "EASE_OUT_EXPO"
+    },
+    {
+      "tick": 20,
+      "rot": [
+        82,
+        0,
+        12
+      ],
+      "pos": [
+        0.0,
+        0.0,
+        0.06
+      ],
+      "easing": "EASE_IN_OUT_QUAD"
+    },
+    {
+      "tick": 30,
+      "rot": [
+        16,
+        0,
+        -10
+      ],
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "easing": "EASE_OUT_QUAD"
+    }
   ]
 }

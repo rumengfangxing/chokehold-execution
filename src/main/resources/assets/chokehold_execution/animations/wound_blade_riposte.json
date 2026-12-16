@@ -692,5 +692,63 @@
       "type": "GROUND_DUST",
       "intensity": 0.6
     }
+  ],
+  "weapon": [
+    {
+      "tick": 0,
+      "rot": [
+        18,
+        -12,
+        -52
+      ],
+      "pos": [
+        -0.04,
+        0.0,
+        0.04
+      ],
+      "easing": "LINEAR"
+    },
+    {
+      "tick": 8,
+      "rot": [
+        62,
+        18,
+        -66
+      ],
+      "pos": [
+        0.06,
+        0.0,
+        -0.16
+      ],
+      "easing": "EASE_OUT_EXPO"
+    },
+    {
+      "tick": 16,
+      "rot": [
+        36,
+        -16,
+        -32
+      ],
+      "pos": [
+        0.02,
+        -0.02,
+        -0.04
+      ],
+      "easing": "EASE_OUT_QUAD"
+    },
+    {
+      "tick": 26,
+      "rot": [
+        10,
+        0,
+        -10
+      ],
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "easing": "EASE_OUT_QUAD"
+    }
   ]
 }

@@ -9,6 +9,7 @@
   ],
   "client": [
     "LivingEntityRendererMixin",
+    "ItemInHandLayerMixin",
     "CameraMixin"
   ],
   "injectors": {

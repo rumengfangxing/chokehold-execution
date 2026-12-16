@@ -661,5 +661,63 @@
       "type": "CAMERA_IMPULSE",
       "intensity": 1.05
     }
+  ],
+  "weapon": [
+    {
+      "tick": 0,
+      "rot": [
+        -24,
+        6,
+        -20
+      ],
+      "pos": [
+        0.02,
+        0.06,
+        0.06
+      ],
+      "easing": "LINEAR"
+    },
+    {
+      "tick": 9,
+      "rot": [
+        52,
+        -14,
+        -34
+      ],
+      "pos": [
+        0.02,
+        -0.06,
+        -0.18
+      ],
+      "easing": "EASE_OUT_EXPO"
+    },
+    {
+      "tick": 16,
+      "rot": [
+        26,
+        -6,
+        -18
+      ],
+      "pos": [
+        0.0,
+        -0.02,
+        -0.06
+      ],
+      "easing": "EASE_OUT_QUAD"
+    },
+    {
+      "tick": 26,
+      "rot": [
+        10,
+        0,
+        -8
+      ],
+      "pos": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "easing": "EASE_OUT_QUAD"
+    }
   ]
 }

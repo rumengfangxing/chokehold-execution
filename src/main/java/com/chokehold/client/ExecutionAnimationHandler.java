@@ -5,12 +5,15 @@ import com.chokehold.client.anim.ExecutionClip;
 import com.chokehold.client.anim.PoseTransform;
 import com.chokehold.common.state.ExecutionState;
 import com.chokehold.common.state.ExecutionStyle;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 
 import java.util.Collections;
@@ -237,28 +240,34 @@ public final class ExecutionAnimationHandler {
         float progress = Mth.clamp(session.progress(), 0.0f, 1.0f);
         ExecutionStyle style = session.executionStyle() != null ? session.executionStyle() : ExecutionStyle.UNARMED;
 
-        // Katana in-place stealth iai crouch (no physical grapple)
+        // Katana in-place stealth iai crouch (deep coiled stance, left hand on saya, right hand on tsuka)
         if (session.inPlaceCharge() || style == ExecutionStyle.KATANA) {
-            float breath = Mth.sin(ageInTicks * 0.35f) * 0.025f;
-            model.body.xRot = 0.34f + 0.14f * progress + breath;
-            model.body.yRot = -0.32f - 0.12f * progress;
-            model.body.zRot = -0.06f;
-            model.head.xRot = -0.18f - 0.05f * progress;
-            model.head.yRot = 0.26f + 0.08f * progress;
+            float breath = Mth.sin(ageInTicks * 0.35f) * 0.02f;
+            float dropY = 2.6f + 1.2f * progress;
+            model.body.y += dropY;
+            model.head.y += dropY;
+            model.rightArm.y += dropY;
+            model.leftArm.y += dropY;
 
-            model.leftLeg.xRot = -0.46f - 0.10f * progress;
-            model.leftLeg.zRot = -0.14f;
-            model.rightLeg.xRot = 0.44f + 0.10f * progress;
-            model.rightLeg.zRot = 0.14f;
+            model.body.xRot = 0.42f + 0.16f * progress + breath;
+            model.body.yRot = -0.42f - 0.14f * progress;
+            model.body.zRot = -0.08f;
+            model.head.xRot = -0.24f - 0.06f * progress;
+            model.head.yRot = 0.36f + 0.12f * progress;
 
-            // Left hand steadies scabbard at left hip; right hand poised on hilt ready to draw
-            model.leftArm.xRot = -0.58f - 0.12f * progress;
-            model.leftArm.yRot = 0.36f;
-            model.leftArm.zRot = 0.22f;
+            model.leftLeg.xRot = -0.58f - 0.14f * progress;
+            model.leftLeg.zRot = -0.16f;
+            model.rightLeg.xRot = 0.56f + 0.14f * progress;
+            model.rightLeg.zRot = 0.16f;
 
-            model.rightArm.xRot = -0.76f - 0.16f * progress;
-            model.rightArm.yRot = 0.62f + 0.10f * progress;
-            model.rightArm.zRot = -0.28f;
+            // Left hand steadies scabbard at left hip; right hand reaches across torso onto tsuka
+            model.leftArm.xRot = -0.52f - 0.10f * progress;
+            model.leftArm.yRot = 0.42f;
+            model.leftArm.zRot = 0.28f;
+
+            model.rightArm.xRot = -0.68f - 0.14f * progress;
+            model.rightArm.yRot = 0.78f + 0.12f * progress;
+            model.rightArm.zRot = -0.34f;
             return;
         }
 
@@ -503,6 +512,82 @@ public final class ExecutionAnimationHandler {
                 }
             }
         }
+    }
+
+    /**
+     * Applies independent held-weapon PoseStack translation and 3-axis rotation
+     * from the active ExecutionClip's optional "weapon" track or per-style grapple grip.
+     */
+    public static void applyWeaponTransform(LivingEntity entity, HumanoidArm arm, PoseStack poseStack) {
+        if (entity.getMainArm() != arm) {
+            return;
+        }
+        ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getSession(entity.getId());
+        if (session == null || !session.active() || entity.getId() != session.initiatorId()) {
+            return;
+        }
+        ExecutionState state = session.state();
+        if (state != ExecutionState.GRAPPLING && state != ExecutionState.EXECUTING) {
+            return;
+        }
+
+        ExecutionStyle style = session.executionStyle() != null ? session.executionStyle() : ExecutionStyle.UNARMED;
+        PoseTransform tf = PoseTransform.IDENTITY;
+
+        if (state == ExecutionState.GRAPPLING) {
+            tf = computeGrappleWeaponTransform(style, session.progress(), entity.tickCount + Minecraft.getInstance().getFrameTime());
+        } else if (state == ExecutionState.EXECUTING) {
+            ExecutionClip clip = ExecutionAnimationRegistry.getClip(style, session.variantSeed(), session.woundOnly());
+            if (clip != null && clip.hasWeaponTrack()) {
+                float partialTick = Minecraft.getInstance().getFrameTime();
+                float animTicks = session.stateTicks() + partialTick;
+                float hitTick = Math.max(1, session.hitTick());
+                if (ClientExecutionCache.isHitstopActive()) {
+                    animTicks = ClientExecutionCache.getHitstopFreezeTick(hitTick);
+                }
+                float clipTick = clip.mapRuntimeTick(animTicks, hitTick, session.maxStateTicks());
+                PoseTransform clipWeapon = clip.sampleWeapon(clipTick);
+                float blend = Mth.clamp(animTicks / 2.5f, 0.0f, 1.0f);
+                if (blend < 0.999f) {
+                    PoseTransform from = computeGrappleWeaponTransform(style, 1.0f, entity.tickCount + partialTick);
+                    tf = from.lerp(clipWeapon, easeOutCubic(blend));
+                } else {
+                    tf = clipWeapon;
+                }
+            } else {
+                tf = computeGrappleWeaponTransform(style, 1.0f, entity.tickCount);
+            }
+        }
+
+        if (tf.isIdentity()) {
+            return;
+        }
+        float handMirror = arm == HumanoidArm.LEFT ? -1.0f : 1.0f;
+        poseStack.translate(tf.posX() * handMirror, tf.posY(), tf.posZ());
+        if (tf.rotY() != 0.0f) {
+            poseStack.mulPose(Axis.YP.rotationDegrees(tf.rotY() * handMirror));
+        }
+        if (tf.rotX() != 0.0f) {
+            poseStack.mulPose(Axis.XP.rotationDegrees(tf.rotX()));
+        }
+        if (tf.rotZ() != 0.0f) {
+            poseStack.mulPose(Axis.ZP.rotationDegrees(tf.rotZ() * handMirror));
+        }
+    }
+
+    private static PoseTransform computeGrappleWeaponTransform(ExecutionStyle style, float progress, float ageInTicks) {
+        return switch (style) {
+            case KATANA -> {
+                // Tucked flat along the left hip scabbard (saya) pointing backward, subtle tremor near 100%
+                float tension = progress > 0.75f ? Mth.sin(ageInTicks * 2.2f) * 1.8f * (progress - 0.75f) : 0.0f;
+                yield new PoseTransform(82.0f + tension, -18.0f, 102.0f, -0.08f, -0.05f, 0.16f);
+            }
+            case DAGGER -> new PoseTransform(172.0f, 0.0f, 12.0f, 0.0f, -0.07f, 0.08f);
+            case SWORD -> new PoseTransform(14.0f, -12.0f, -72.0f, -0.04f, 0.02f, 0.0f);
+            case HEAVY -> new PoseTransform(-18.0f, 8.0f, -24.0f, 0.02f, 0.04f, -0.04f);
+            case POLEARM -> new PoseTransform(8.0f, -6.0f, -84.0f, -0.14f, 0.04f, 0.02f);
+            case UNARMED -> PoseTransform.IDENTITY;
+        };
     }
 
     private static ModelPart findHeadPart(HierarchicalModel<?> model) {
