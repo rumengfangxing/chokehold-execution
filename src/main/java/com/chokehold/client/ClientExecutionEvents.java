@@ -2,6 +2,7 @@ package com.chokehold.client;
 
 import com.chokehold.ChokeholdMod;
 import com.chokehold.client.anim.ExecutionAnimationRegistry;
+import com.chokehold.client.compat.PlayerAnimatorCompat;
 import com.chokehold.client.vfx.ExecutionVfxRenderer;
 import com.chokehold.common.network.S2CExecutionEffectPacket;
 import com.chokehold.common.network.S2CSyncSessionPacket;
@@ -191,6 +192,7 @@ public final class ClientExecutionEvents {
                 return;
             }
             ClientExecutionCache.tick();
+            PlayerAnimatorCompat.tickActiveSessions();
             ExecutionCameraController.tick();
             ExecutionVfxRenderer.tick();
             ExecutionKeybinds.onClientTick();

@@ -3,6 +3,7 @@ package com.chokehold.client;
 import com.chokehold.client.anim.ExecutionAnimationRegistry;
 import com.chokehold.client.anim.ExecutionClip;
 import com.chokehold.client.anim.PoseTransform;
+import com.chokehold.client.compat.PlayerAnimatorCompat;
 import com.chokehold.common.state.ExecutionState;
 import com.chokehold.common.state.ExecutionStyle;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -24,7 +25,7 @@ import java.util.WeakHashMap;
 /**
  * Drives execution poses via the custom JSON keyframe pipeline (ExecutionClip)
  * with weapon-specific grapple holds, Katana in-place iai crouch, smooth cross-fade blending,
- * and Better Combat / playerAnimator pivot hygiene.
+ * and automatic yield to KosmX's playerAnimator when a Blockbench/GeckoLib player_animation JSON is active.
  */
 public final class ExecutionAnimationHandler {
     private static final float TRANSITION_BLEND_TICKS = 3.0f;
@@ -54,6 +55,19 @@ public final class ExecutionAnimationHandler {
         // During Katana in-place iai charge, the target is free and unaware — do not alter target pose
         if (isTarget && session.inPlaceCharge() && session.state() == ExecutionState.GRAPPLING) {
             resetSharedRotationsIfModified(model);
+            return;
+        }
+
+        // Yield initiator bones to playerAnimator when a Blockbench/GeckoLib player_animation is active
+        if (isInitiator && PlayerAnimatorCompat.isPlayingFor(entity)) {
+            resetSharedRotationsIfModified(model);
+            if (session.state() == ExecutionState.GRAPPLING || session.state() == ExecutionState.EXECUTING) {
+                float yaw = entity.getYRot();
+                entity.yBodyRot = yaw;
+                entity.yBodyRotO = yaw;
+                entity.yHeadRot = yaw;
+                entity.yHeadRotO = yaw;
+            }
             return;
         }
 
@@ -520,6 +534,9 @@ public final class ExecutionAnimationHandler {
      */
     public static void applyWeaponTransform(LivingEntity entity, HumanoidArm arm, PoseStack poseStack) {
         if (entity.getMainArm() != arm) {
+            return;
+        }
+        if (PlayerAnimatorCompat.isPlayingFor(entity)) {
             return;
         }
         ClientExecutionCache.SessionSnapshot session = ClientExecutionCache.getSession(entity.getId());

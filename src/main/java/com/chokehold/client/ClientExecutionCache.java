@@ -1,5 +1,6 @@
 package com.chokehold.client;
 
+import com.chokehold.client.compat.PlayerAnimatorCompat;
 import com.chokehold.client.vfx.ExecutionVfxRenderer;
 import com.chokehold.common.network.S2CSyncSessionPacket;
 import com.chokehold.common.state.ExecutionState;
@@ -107,8 +108,6 @@ public final class ClientExecutionCache {
             hitstopTriggeredForFinisher = false;
             hitstopFreezeTick = -1.0f;
         }
-
-
 
         if (newState != ExecutionState.EXECUTING) {
             hitstopTriggeredForFinisher = false;
@@ -286,6 +285,7 @@ public final class ClientExecutionCache {
         impactFlashStrength = 1.0f;
         katanaParryWindowTicks = 0;
         katanaParryCooldownTicks = 0;
+        PlayerAnimatorCompat.clear();
         ExecutionCameraController.reset();
         ExecutionVfxRenderer.clear();
         ExecutionHudOverlay.reset();
