@@ -71,7 +71,7 @@ class ExecutionAnimationPipelineTest {
     }
 
     private ExecutionClip loadAndVerifyClip(String clipId) throws Exception {
-        String path = "/assets/chokehold_execution/animations/" + clipId + ".json";
+        String path = "/assets/chokehold_execution/execution_animations/" + clipId + ".json";
         try (InputStream in = getClass().getResourceAsStream(path)) {
             assertNotNull(in, "Missing clip resource: " + path);
             JsonObject json = GSON.fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), JsonObject.class);

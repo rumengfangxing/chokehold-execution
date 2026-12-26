@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Data-driven paired execution clip loaded from JSON (assets/chokehold_execution/animations/*.json).
+ * Data-driven paired execution clip loaded from JSON (assets/chokehold_execution/execution_animations/*.json).
  * Synchronizes initiator bones, target bones, root PoseStack motion, camera offsets, and timed VFX events.
  */
 public final class ExecutionClip {

@@ -21,7 +21,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Loads and hot-reloads (via F3+T) all paired execution animation JSON files
- * under assets/chokehold_execution/animations/*.json, automatically grouping multiple
+ * under assets/chokehold_execution/execution_animations/*.json, automatically grouping multiple
  * lethal variants and non-lethal heavy-wound variants per {@link ExecutionStyle}
  * in deterministic sorted order for multiplayer sync.
  */
@@ -44,7 +44,7 @@ public final class ExecutionAnimationRegistry {
         }
 
         Map<ResourceLocation, Resource> found = resourceManager.listResources(
-                "animations",
+                "execution_animations",
                 loc -> loc.getNamespace().equals(ChokeholdMod.MOD_ID) && loc.getPath().endsWith(".json")
         );
 
