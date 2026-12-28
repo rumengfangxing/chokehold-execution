@@ -322,7 +322,8 @@ public final class ExecutionServerEvents {
 
         ExecutionStyle style = BetterCombatCompat.resolveStyle(player);
         double moveSpeed = player.getAttributeValue(Attributes.MOVEMENT_SPEED);
-        double maxRange = ExecutionFormula.maxHorizontalRange(moveSpeed, style);
+        double maxRange = ExecutionFormula.maxHorizontalRange(moveSpeed, style)
+                + ExecutionConfig.SERVER_RANGE_GRACE.get();
 
         for (int targetEntityId : pkt.getTargetEntityIds()) {
             Entity targetEntity = player.level().getEntity(targetEntityId);
@@ -409,6 +410,8 @@ public final class ExecutionServerEvents {
 
             if (style.usesInPlaceCharge()) {
                 manager.startKatanaCharge(player, target);
+            } else if (horizDist <= ExecutionConfig.INSTANT_SNAP_DISTANCE.get()) {
+                manager.startInstantGrapple(player, target);
             } else {
                 int dashTicks = ExecutionFormula.computeDashDurationTicks(horizDist);
                 manager.startDash(player, target, dashTicks);

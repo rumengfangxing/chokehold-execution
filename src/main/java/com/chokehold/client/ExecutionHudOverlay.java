@@ -330,7 +330,7 @@ public class ExecutionHudOverlay implements IGuiOverlay {
         }
 
         int targetId = ExecutionKeybinds.getPreviewTargetId();
-        boolean activePreview = targetId >= 0 && mc.player != null && mc.player.isCrouching();
+        boolean activePreview = targetId >= 0 && mc.player != null;
         if (activePreview) {
             lastPreviewTargetId = targetId;
         }

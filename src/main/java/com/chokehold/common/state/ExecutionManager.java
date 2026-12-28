@@ -268,6 +268,38 @@ public final class ExecutionManager {
         syncSession(initiator, target, session, true);
     }
 
+    /**
+     * Skips DASHING when initiator is already nearly touching the target,
+     * snapping immediately behind the target and entering GRAPPLING.
+     */
+    public void startInstantGrapple(ServerPlayer initiator, LivingEntity target) {
+        ExecutionStyle style = BetterCombatCompat.resolveStyle(initiator);
+        double maxBalance = ExecutionFormula.computeMaxBalance(initiator.getMaxHealth());
+        ExecutionSession session = new ExecutionSession(
+                initiator.getUUID(),
+                target.getUUID(),
+                initiator.getId(),
+                target.getId(),
+                1,
+                initiator.position(),
+                target.position(),
+                maxBalance
+        );
+        session.setExecutionStyle(style);
+        sessionsByInitiator.put(initiator.getUUID(), session);
+        sessionsByTarget.put(target.getUUID(), session);
+
+        initiator.level().playSound(
+                null,
+                initiator.getX(), initiator.getY(), initiator.getZ(),
+                ExecutionSounds.DASH_WHOOSH.get(),
+                SoundSource.PLAYERS,
+                0.6F,
+                1.15F
+        );
+        enterGrappling(initiator, target, session);
+    }
+
     public void startDash(ServerPlayer initiator, LivingEntity target, int dashTicks) {
         ExecutionStyle style = BetterCombatCompat.resolveStyle(initiator);
         double maxBalance = ExecutionFormula.computeMaxBalance(initiator.getMaxHealth());
@@ -284,6 +316,11 @@ public final class ExecutionManager {
         session.setExecutionStyle(style);
         sessionsByInitiator.put(initiator.getUUID(), session);
         sessionsByTarget.put(target.getUUID(), session);
+
+        // Brief sprint-lunge stagger so fast-moving targets do not slip away mid-lunge
+        if (initiator.isSprinting()) {
+            target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 6, 1, false, false, false));
+        }
 
         initiator.level().playSound(
                 null,
@@ -508,7 +545,7 @@ public final class ExecutionManager {
 
         // Check if detected by target or out of strike range
         double moveSpeed = initiator.getAttributeValue(Attributes.MOVEMENT_SPEED);
-        double maxStrikeDist = ExecutionFormula.maxHorizontalRange(moveSpeed, ExecutionStyle.KATANA) + 1.8;
+        double maxStrikeDist = ExecutionFormula.maxHorizontalRange(moveSpeed, ExecutionStyle.KATANA) + 3.0;
         double dist = initiator.position().distanceTo(target.position());
 
         boolean detected = false;
@@ -595,16 +632,26 @@ public final class ExecutionManager {
         int maxTicks = Math.max(1, session.getMaxStateTicks());
         double t = Math.min(1.0, (double) session.getStateTicks() / maxTicks);
 
-        Vec3 targetBase = target != null && target.level() == initiator.level()
+        boolean targetValid = target != null
+                && !target.isRemoved()
+                && target.isAlive()
+                && target.level() == initiator.level();
+        double displacement = targetValid
+                ? target.position().distanceTo(session.getInitialTargetPos())
+                : Double.MAX_VALUE;
+        boolean warpedAway = displacement > ExecutionConfig.DASH_MISS_DISTANCE_THRESHOLD.get();
+
+        // Only home toward live target position if target hasn't warped/teleported far away
+        Vec3 targetBase = (targetValid && !warpedAway)
                 ? target.position()
                 : session.getInitialTargetPos();
-        Vec3 targetLook = target != null
+        Vec3 targetLook = targetValid
                 ? Vec3.directionFromRotation(0.0F, target.getYRot())
                 : Vec3.directionFromRotation(0.0F, initiator.getYRot());
         double offsetDist = ExecutionConfig.GRAPPLE_OFFSET_DISTANCE.get();
         Vec3 dest = targetBase.subtract(targetLook.scale(offsetDist));
 
-        double jumpY = target != null
+        double jumpY = targetValid
                 ? ExecutionFormula.computeDashJumpY(t, initiator.getBbHeight(), target.getBbHeight())
                 : 0.0;
 
@@ -624,11 +671,16 @@ public final class ExecutionManager {
         );
 
         if (session.getStateTicks() >= maxTicks) {
-            boolean missed = target == null
-                    || target.isRemoved()
-                    || !target.isAlive()
-                    || target.level() != initiator.level()
-                    || target.position().distanceTo(session.getInitialTargetPos()) > ExecutionConfig.DASH_MISS_DISTANCE_THRESHOLD.get();
+            boolean blockedWall = targetValid && initiator.level().clip(new ClipContext(
+                    initiator.getEyePosition(),
+                    target.getBoundingBox().getCenter(),
+                    ClipContext.Block.COLLIDER,
+                    ClipContext.Fluid.NONE,
+                    initiator
+            )).getType() != HitResult.Type.MISS;
+            boolean tooFarAtEnd = !targetValid
+                    || initiator.position().distanceTo(target.position()) > (offsetDist + 1.6);
+            boolean missed = !targetValid || warpedAway || blockedWall || tooFarAtEnd;
 
             if (missed) {
                 session.setState(ExecutionState.WHIFFED, ExecutionConfig.WHIFFED_TICKS.get());

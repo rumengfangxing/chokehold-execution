@@ -76,8 +76,11 @@ public final class ExecutionKeybinds {
             "key.categories.chokehold_execution"
     );
 
+    private static final int EXECUTE_BUFFER_TICKS = 6;
+
     private static int cachedPrimaryTargetId = -1;
     private static int[] cachedCandidateIds = EMPTY_IDS;
+    private static int executeBufferTicks = 0;
 
     private ExecutionKeybinds() {
     }
@@ -89,6 +92,7 @@ public final class ExecutionKeybinds {
     public static void reset() {
         cachedPrimaryTargetId = -1;
         cachedCandidateIds = EMPTY_IDS;
+        executeBufferTicks = 0;
     }
 
     public static boolean isKatanaParrySharingUseKey(Minecraft mc) {
@@ -101,6 +105,7 @@ public final class ExecutionKeybinds {
         if (player == null || mc.level == null || mc.screen != null) {
             cachedPrimaryTargetId = -1;
             cachedCandidateIds = EMPTY_IDS;
+            executeBufferTicks = 0;
             while (EXECUTE_KEY.consumeClick()) {
                 // Drain clicks while GUI is open
             }
@@ -112,7 +117,7 @@ public final class ExecutionKeybinds {
 
         boolean needsPreview = ExecutionClientConfig.ENABLE_EXECUTE_PROMPT.get()
                 || ExecutionClientConfig.ENABLE_EXECUTE_TARGET_MARKER.get();
-        if (needsPreview && player.isCrouching() && canPlayerInitiate(player)) {
+        if (needsPreview && canPlayerInitiate(player)) {
             cachedCandidateIds = findTopCandidateIds(player);
             cachedPrimaryTargetId = cachedCandidateIds.length > 0 ? cachedCandidateIds[0] : -1;
         } else {
@@ -135,21 +140,35 @@ public final class ExecutionKeybinds {
 
         while (EXECUTE_KEY.consumeClick()) {
             if (ClientExecutionCache.getLocalState() != ExecutionState.IDLE) {
+                executeBufferTicks = 0;
                 continue;
             }
             if (!canPlayerInitiate(player)) {
+                executeBufferTicks = 0;
                 sendFailHint(player, hasInvalidInitiatorState(player)
                         ? "hud.chokehold_execution.fail_state"
                         : "hud.chokehold_execution.fail_food");
                 continue;
             }
-            int[] candidateIds = (needsPreview && player.isCrouching())
-                    ? cachedCandidateIds
-                    : findTopCandidateIds(player);
-            if (candidateIds.length > 0) {
-                NetworkHandler.sendToServer(new C2STryExecutePacket(candidateIds));
+            executeBufferTicks = EXECUTE_BUFFER_TICKS;
+        }
+
+        if (executeBufferTicks > 0) {
+            if (ClientExecutionCache.getLocalState() != ExecutionState.IDLE || !canPlayerInitiate(player)) {
+                executeBufferTicks = 0;
             } else {
-                sendFailHint(player, "hud.chokehold_execution.fail_no_target");
+                int[] candidateIds = needsPreview
+                        ? cachedCandidateIds
+                        : findTopCandidateIds(player);
+                if (candidateIds.length > 0) {
+                    NetworkHandler.sendToServer(new C2STryExecutePacket(candidateIds));
+                    executeBufferTicks = 0;
+                } else {
+                    executeBufferTicks--;
+                    if (executeBufferTicks == 0) {
+                        sendFailHint(player, "hud.chokehold_execution.fail_no_target");
+                    }
+                }
             }
         }
     }

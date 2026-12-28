@@ -15,6 +15,7 @@ public final class ExecutionConfig {
     public static final ForgeConfigSpec.DoubleValue MIN_HORIZONTAL_RANGE;
     public static final ForgeConfigSpec.DoubleValue BASE_HORIZONTAL_RANGE;
     public static final ForgeConfigSpec.DoubleValue MAX_HORIZONTAL_RANGE;
+    public static final ForgeConfigSpec.DoubleValue SERVER_RANGE_GRACE;
     public static final ForgeConfigSpec.DoubleValue PVP_BACKSTAB_ANGLE_DEGREES;
     public static final ForgeConfigSpec.BooleanValue REQUIRE_SNEAK_FOR_PVP;
     public static final ForgeConfigSpec.BooleanValue REQUIRE_SNEAK_OR_BACKSTAB_FOR_PVE;
@@ -32,6 +33,7 @@ public final class ExecutionConfig {
     public static final ForgeConfigSpec.IntValue WHIFFED_TICKS;
     public static final ForgeConfigSpec.DoubleValue WHIFFED_SLOW_FACTOR;
     public static final ForgeConfigSpec.DoubleValue DASH_MISS_DISTANCE_THRESHOLD;
+    public static final ForgeConfigSpec.DoubleValue INSTANT_SNAP_DISTANCE;
     public static final ForgeConfigSpec.DoubleValue GRAPPLE_OFFSET_DISTANCE;
     public static final ForgeConfigSpec.DoubleValue GRAPPLE_MAX_SEPARATION;
     public static final ForgeConfigSpec.IntValue GRAPPLE_TIMEOUT_TICKS;
@@ -116,10 +118,13 @@ public final class ExecutionConfig {
                 .defineInRange("minHorizontalRange", 2.5, 1.0, 10.0);
         BASE_HORIZONTAL_RANGE = builder
                 .comment("Base horizontal execution range scaled by player movement speed.")
-                .defineInRange("baseHorizontalRange", 3.5, 1.0, 10.0);
+                .defineInRange("baseHorizontalRange", 4.2, 1.0, 10.0);
         MAX_HORIZONTAL_RANGE = builder
                 .comment("Maximum clamped horizontal execution range in blocks.")
-                .defineInRange("maxHorizontalRange", 5.2, 1.0, 16.0);
+                .defineInRange("maxHorizontalRange", 6.0, 1.0, 16.0);
+        SERVER_RANGE_GRACE = builder
+                .comment("Extra horizontal range grace in blocks on server validation to absorb network/chase latency.")
+                .defineInRange("serverRangeGrace", 0.65, 0.0, 2.0);
         PVP_BACKSTAB_ANGLE_DEGREES = builder
                 .comment("Rear blind-spot cone angle in degrees for PvP execution.")
                 .defineInRange("pvpBackstabAngleDegrees", 120.0, 10.0, 180.0);
@@ -155,10 +160,10 @@ public final class ExecutionConfig {
         builder.comment("State Machine Timings & Thresholds").push("state_machine");
         DASH_MIN_TICKS = builder
                 .comment("Minimum dash duration in ticks.")
-                .defineInRange("dashMinTicks", 6, 1, 40);
+                .defineInRange("dashMinTicks", 4, 1, 40);
         DASH_MAX_TICKS = builder
                 .comment("Maximum dash duration in ticks.")
-                .defineInRange("dashMaxTicks", 10, 1, 60);
+                .defineInRange("dashMaxTicks", 7, 1, 60);
         WHIFFED_TICKS = builder
                 .comment("Stagger duration in ticks when a dash whiffs.")
                 .defineInRange("whiffedTicks", 12, 1, 60);
@@ -166,8 +171,11 @@ public final class ExecutionConfig {
                 .comment("Movement speed reduction factor during WHIFFED state.")
                 .defineInRange("whiffedSlowFactor", 0.60, 0.0, 0.95);
         DASH_MISS_DISTANCE_THRESHOLD = builder
-                .comment("Target displacement threshold in blocks at dash end to count as whiffed.")
-                .defineInRange("dashMissDistanceThreshold", 1.0, 0.1, 5.0);
+                .comment("Extreme target warp/displacement threshold in blocks during dash to abort homing and count as whiffed.")
+                .defineInRange("dashMissDistanceThreshold", 3.5, 0.5, 12.0);
+        INSTANT_SNAP_DISTANCE = builder
+                .comment("Horizontal distance in blocks within which execution skips DASHING and snaps instantly behind target into GRAPPLING.")
+                .defineInRange("instantSnapDistance", 1.8, 0.0, 4.0);
         GRAPPLE_OFFSET_DISTANCE = builder
                 .comment("Distance in blocks behind target where initiator is positioned during grapple.")
                 .defineInRange("grappleOffsetDistance", 0.45, 0.2, 2.0);
