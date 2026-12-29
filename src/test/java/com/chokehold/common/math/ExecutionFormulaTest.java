@@ -121,15 +121,15 @@ class ExecutionFormulaTest {
 
     @Test
     void lethalCapStaysInTrashClearBandAndScalesByStyle() {
-        double unarmedCap = ExecutionFormula.computeLethalCap(1.0, ExecutionStyle.UNARMED, 14.0, 2.6);
-        double swordCap = ExecutionFormula.computeLethalCap(7.0, ExecutionStyle.SWORD, 14.0, 2.6);
-        double heavyCap = ExecutionFormula.computeLethalCap(9.0, ExecutionStyle.HEAVY, 14.0, 2.6);
-        double katanaCap = ExecutionFormula.computeLethalCap(7.0, ExecutionStyle.KATANA, 14.0, 2.6);
+        double unarmedCap = ExecutionFormula.computeLethalCap(1.0, ExecutionStyle.UNARMED, 36.0, 4.0);
+        double swordCap = ExecutionFormula.computeLethalCap(7.0, ExecutionStyle.SWORD, 36.0, 4.0);
+        double heavyCap = ExecutionFormula.computeLethalCap(9.0, ExecutionStyle.HEAVY, 36.0, 4.0);
+        double katanaCap = ExecutionFormula.computeLethalCap(7.0, ExecutionStyle.KATANA, 36.0, 4.0);
 
-        assertTrue(unarmedCap >= 10.0 && unarmedCap <= 20.0, "Unarmed cap: " + unarmedCap);
-        assertTrue(swordCap >= 28.0 && swordCap <= 38.0, "Sword cap: " + swordCap);
-        assertTrue(heavyCap > swordCap && heavyCap <= 55.0, "Heavy cap: " + heavyCap);
-        assertTrue(katanaCap > swordCap && katanaCap <= 45.0, "Katana cap: " + katanaCap);
+        assertEquals(40.0, unarmedCap, 1e-6, "Unarmed cap should match 40 HP baseline");
+        assertTrue(swordCap >= 60.0 && swordCap <= 75.0, "Sword cap: " + swordCap);
+        assertTrue(heavyCap > swordCap && heavyCap <= 110.0, "Heavy cap: " + heavyCap);
+        assertTrue(katanaCap > swordCap && katanaCap <= 80.0, "Katana cap: " + katanaCap);
     }
 
     @Test

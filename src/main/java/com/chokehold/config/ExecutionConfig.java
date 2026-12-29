@@ -271,11 +271,11 @@ public final class ExecutionConfig {
                 .defineInRange("enemyDirWarningTicks", 5, 0, 40);
 
         LETHAL_CAP_BASE = builder
-                .comment("Base target current-health threshold for instant lethal execution (trash-clear baseline).")
-                .defineInRange("lethalCapBase", 14.0, 0.0, 500.0);
+                .comment("Base target current-health threshold for instant lethal execution (40 HP unarmed baseline with attack scale).")
+                .defineInRange("lethalCapBase", 36.0, 0.0, 500.0);
         LETHAL_CAP_ATTACK_SCALE = builder
                 .comment("Multiplier on initiator attack damage added to the instant lethal execution threshold.")
-                .defineInRange("lethalCapAttackScale", 2.8, 0.0, 50.0);
+                .defineInRange("lethalCapAttackScale", 4.0, 0.0, 50.0);
         WOUND_DAMAGE_MULTIPLIER = builder
                 .comment("Direct damage multiplier applied on non-lethal heavy wound executions (no % max-HP scaling).")
                 .defineInRange("woundDamageMultiplier", 2.2, 0.5, 20.0);

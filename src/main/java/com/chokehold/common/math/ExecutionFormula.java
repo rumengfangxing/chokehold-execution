@@ -112,7 +112,8 @@ public final class ExecutionFormula {
         double defensePoints = Math.max(effectiveArmor / 5.0, effectiveArmor - (4.0 * rawDamage) / (effectiveToughness + 8.0));
         double mitigation = clamp(defensePoints, 0.0, 20.0) / 25.0;
         double postArmor = rawDamage * (1.0 - mitigation);
-        return (float) Math.max(2.0, postArmor);
+        double floor = safeStyle == ExecutionStyle.UNARMED ? 7.0 : 4.0;
+        return (float) Math.max(floor, postArmor);
     }
 
     public static boolean isValidHeightRatio(double playerHeight, double targetHeight) {

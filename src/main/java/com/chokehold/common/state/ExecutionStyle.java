@@ -5,18 +5,18 @@ package com.chokehold.common.state;
  * (with soft Better Combat integration when installed).
  */
 public enum ExecutionStyle {
-    /** Bare-handed rear naked chokehold into explosive neck snap & cold push-away. */
-    UNARMED("unarmed_neck_snap", false, 0.78, -0.25, 0.65, 0.85, 0.00, 3.5, 0),
+    /** Bare-handed rear naked chokehold into explosive neck snap & cold push-away (40 HP baseline lethal cap). */
+    UNARMED("unarmed_neck_snap", false, 0.92, -0.25, 1.00, 1.00, 0.00, 3.5, 0),
     /** One-handed sword / cutlass: balanced stealth execution benchmark. */
-    SWORD("sword_execute", true, 1.00, 0.00, 1.00, 1.00, 0.05, 7.5, 3),
+    SWORD("sword_execute", true, 1.00, 0.00, 1.05, 1.00, 0.05, 7.5, 3),
     /** Dagger / knife / claw / dual-wield: fastest, quietest trash-clear; lower lethal cap. */
-    DAGGER("dagger_execute", true, 1.30, 0.00, 0.85, 0.90, 0.10, 4.5, 2),
+    DAGGER("dagger_execute", true, 1.30, 0.00, 0.90, 0.90, 0.10, 4.5, 2),
     /** Axe / claymore / greatsword / warhammer: highest lethal cap & armor pen, loud & slower grapple. */
     HEAVY("heavy_execute", true, 0.82, -0.20, 1.40, 1.30, 0.20, 12.0, 5),
     /** Spear / trident / halberd / glaive / scythe: extended initiation range, mid-high noise. */
-    POLEARM("polearm_execute", true, 0.95, 0.80, 1.10, 1.10, 0.12, 9.0, 4),
+    POLEARM("polearm_execute", true, 0.95, 0.80, 1.15, 1.10, 0.12, 9.0, 4),
     /** Katana / uchigatana / tachi: in-place iai charge (no grapple) & right-click Mikiri-Issen counter. */
-    KATANA("katana_iai_flash", true, 1.25, 0.55, 1.05, 1.25, 0.15, 6.0, 3);
+    KATANA("katana_iai_flash", true, 1.25, 0.55, 1.10, 1.25, 0.15, 6.0, 3);
 
     private final String clipId;
     private final boolean weapon;
